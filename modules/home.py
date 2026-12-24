@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import base64
+import contextvars
 from datetime import date
 from html import escape
 import queue
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import streamlit as st
@@ -15,6 +17,10 @@ from streamlit.errors import StreamlitInvalidLayoutContextError
 from modules import baseline
 from modules.audio_features import analyze_wav
 from modules.browser_history import current_token, sync_browser_history
+from modules import emotion_assessment
+from modules.emotion_feed import render_emotion_feed
+from modules import preferences
+from modules.preferences_ui import render_preferences_panel
 from modules.consent import CONSENT_SESSION_KEY
 from modules.deepseek_service import (
     DeepSeekBudgetExceeded,
@@ -135,6 +141,15 @@ def _initialize_state() -> None:
         st.session_state["auto_memory_log"] = saved_log
     st.session_state.setdefault("informant_report_turn", 0)
     st.session_state.setdefault("call_reply", None)
+    # Epochs invalidate in-flight companion workers across toggles, resets and
+    # token changes.  They are session-only and random per page session.
+    for epoch_key in (
+        "profile_epoch",
+        "emotion_epoch",
+        "demo_epoch",
+        "share_epoch",
+    ):
+        st.session_state.setdefault(epoch_key, uuid.uuid4().hex)
     initialize_observation_state()
 
 
@@ -152,6 +167,15 @@ def _reset_conversation() -> None:
     st.session_state["informant_report"] = None
     st.session_state["informant_report_turn"] = 0
     st.session_state.pop("call_reply", None)
+    token = current_token()
+    if token:
+        # A conversation reset discards its derived preferences/emotion with
+        # it; these are never allowed to outlive the evidence they came from.
+        session_store.clear_companion_data(token)
+    for epoch_key in ("profile_epoch", "emotion_epoch", "demo_epoch", "share_epoch"):
+        st.session_state[epoch_key] = uuid.uuid4().hex
+    st.session_state.pop("companion_active_turn_ids", None)
+    st.session_state.pop("pending_reply", None)
     reset_observation_state()
 
 
@@ -229,6 +253,297 @@ def _record_observation(content: str) -> None:
         )
 
 
+# ---------------------------------------------------------------------------
+# Companion layer: private preference profile + per-turn emotion estimate
+# ---------------------------------------------------------------------------
+#
+# Both branches are default-off and completely independent of the legacy
+# ``empathy`` keyword.  Work runs on a small background pool and only ever
+# becomes visible when a main-script drain finds the same token, switch epoch
+# and consent still active.  The worker never touches ``st.session_state``.
+
+_COMPANION_POOL = ThreadPoolExecutor(
+    max_workers=4, thread_name_prefix="dyadlink-companion"
+)
+_COMPANION_RESULTS: "queue.Queue[dict]" = queue.Queue()
+
+
+def _submit_companion(fn, *args, **kwargs) -> None:
+    # The worker closures are plain Python callables; the pool future is
+    # deliberately fire-and-forget.  Exceptions are captured inside workers.
+    # A fresh thread starts with an empty Context, so copy the submitting
+    # request's Context explicitly: rate_limit keys its daily counter by the
+    # session token held in a ContextVar, and background extraction/emotion
+    # calls must be billed to the person who sent the turn, never to the
+    # anonymous fallback bucket.
+    ctx = contextvars.copy_context()
+    _COMPANION_POOL.submit(ctx.run, fn, *args, **kwargs)
+
+
+def _profile_extract_worker(
+    *,
+    token: str,
+    turn_id: str,
+    text: str,
+    epoch: str,
+    api_key: str | None,
+    live: bool,
+) -> None:
+    try:
+        outcome = preferences.extract_preferences(
+            text, api_key=api_key if live else None, live=live
+        )
+    except Exception:
+        outcome = {"suggestions": [], "method": "local"}
+    _COMPANION_RESULTS.put(
+        {
+            "kind": "profile",
+            "token": token,
+            "turn_id": turn_id,
+            "turn_text": text,
+            "epoch": epoch,
+            "suggestions": outcome.get("suggestions", []),
+            "method": outcome.get("method", "local"),
+        }
+    )
+
+
+def _emotion_worker(
+    *,
+    token: str,
+    turn_id: str,
+    text: str,
+    audio_bytes: bytes | None,
+    demo: bool,
+    epochs: dict[str, str],
+    share_authorized: bool,
+    api_key: str | None,
+    live: bool,
+) -> None:
+    audio = bytes(audio_bytes) if audio_bytes else None
+    if demo:
+        text_adapter = emotion_assessment.demo_text_adapter
+        audio_adapter = (
+            emotion_assessment.demo_audio_adapter if audio else None
+        )
+    else:
+        text_adapter = (
+            emotion_assessment.DeepSeekTextAdapter(api_key)
+            if live and api_key
+            else None
+        )
+        audio_adapter = (
+            emotion_assessment.real_audio_adapter if audio else None
+        )
+    try:
+        event = emotion_assessment.evaluate_turn(
+            turn_id=turn_id,
+            text=text,
+            audio_bytes=audio,
+            text_adapter=text_adapter,
+            audio_adapter=audio_adapter,
+            now=time.time(),
+        )
+    except Exception:
+        event = emotion_assessment.evaluate_turn(
+            turn_id=turn_id, text=text, now=time.time()
+        )
+    _COMPANION_RESULTS.put(
+        {
+            "kind": "emotion",
+            "token": token,
+            "turn_id": turn_id,
+            "demo": demo,
+            "epochs": dict(epochs),
+            "share_authorized": bool(share_authorized),
+            "event": event,
+        }
+    )
+
+
+def _begin_companion_turn(
+    text: str,
+    turn_id: str,
+    audio_bytes: bytes | None = None,
+    *,
+    api_key: str | None = None,
+    live: bool = False,
+) -> dict:
+    """Plan this reply and queue allowed background work for one accepted turn.
+
+    Only called after the input passed every safety/scope gate and was really
+    appended to the conversation.  Returns the personalisation plan for the
+    reply request (empty dict = no personalisation block).
+    """
+    token = current_token()
+    if not token:
+        return {}
+    try:
+        settings = session_store.get_settings(token)
+        now = time.time()
+        plan: dict = {}
+        if settings.get("profile_enabled"):
+            def _plan_and_mark(record: dict) -> dict:
+                built = preferences.build_plan(record, user_text=text, now=now)
+                preferences.mark_plan_used(record, built, now=now)
+                return built
+
+            built = session_store.mutate_record(token, _plan_and_mark)
+            plan = built if isinstance(built, dict) else {}
+            epoch = st.session_state.get("profile_epoch", "")
+            try:
+                _submit_companion(
+                    _profile_extract_worker,
+                    token=token,
+                    turn_id=turn_id,
+                    text=text,
+                    epoch=epoch,
+                    api_key=api_key if live else None,
+                    live=live,
+                )
+            except Exception:
+                pass
+        if settings.get("emotion_enabled"):
+            demo = bool(st.session_state.get("emotion_demo_mode", False))
+            epochs = {
+                "emotion": st.session_state.get("emotion_epoch", ""),
+                "demo": st.session_state.get("demo_epoch", ""),
+                "share": st.session_state.get("share_epoch", ""),
+            }
+            try:
+                _submit_companion(
+                    _emotion_worker,
+                    token=token,
+                    turn_id=turn_id,
+                    text=text,
+                    audio_bytes=audio_bytes if audio_bytes else None,
+                    demo=demo,
+                    epochs=epochs,
+                    share_authorized=bool(settings.get("family_share_enabled")),
+                    api_key=api_key if live else None,
+                    live=live,
+                )
+            except Exception:
+                pass
+        return plan
+    except Exception:
+        # Personalisation must never block or break a reply.
+        return {}
+
+
+def _drain_companion_results() -> bool:
+    """Apply finished background results that are still authorised.
+
+    Returns True when visible state changed (the main script uses this to
+    refresh the page once after a worker lands).
+    """
+    changed = False
+    token = current_token()
+    while True:
+        try:
+            item = _COMPANION_RESULTS.get_nowait()
+        except queue.Empty:
+            return changed
+        try:
+            if not token or item.get("token") != token:
+                continue
+            kind = item.get("kind")
+            if kind == "profile":
+                if item.get("epoch") != st.session_state.get("profile_epoch"):
+                    continue
+                if not session_store.get_settings(token).get("profile_enabled"):
+                    continue
+                suggestions = item.get("suggestions") or []
+                turn_id = item.get("turn_id")
+                turn_text = item.get("turn_text") or ""
+                now = time.time()
+
+                def _apply(record: dict) -> bool:
+                    state = preferences.ensure_profile_state(record)
+                    if (
+                        turn_id in state["processed_turns"]
+                        or turn_id in state["rejected_turns"]
+                    ):
+                        return False
+                    preferences.apply_suggestions(
+                        record,
+                        turn_id=turn_id,
+                        turn_text=turn_text,
+                        suggestions=suggestions,
+                        now=now,
+                    )
+                    return True
+
+                result = session_store.mutate_record(token, _apply)
+                if result:
+                    changed = True
+            elif kind == "emotion":
+                event = item.get("event")
+                if not isinstance(event, dict):
+                    continue
+                demo = bool(item.get("demo"))
+                epochs = item.get("epochs") or {}
+                current = session_store.get_settings(token)
+                if demo:
+                    if not current.get("emotion_enabled"):
+                        continue
+                    if not st.session_state.get("emotion_demo_mode", False):
+                        continue
+                    if epochs.get("demo") != st.session_state.get("demo_epoch"):
+                        continue
+
+                    def _store_demo(record: dict) -> bool:
+                        return emotion_assessment.store_emotion_event(
+                            record,
+                            event,
+                            namespace=emotion_assessment.DEMO_NAMESPACE,
+                            authorized=False,
+                        )
+
+                    if session_store.mutate_record(token, _store_demo):
+                        changed = True
+                    continue
+
+                if epochs.get("emotion") != st.session_state.get("emotion_epoch"):
+                    continue
+                if epochs.get("share") != st.session_state.get("share_epoch"):
+                    continue
+                if not current.get("emotion_enabled"):
+                    continue
+
+                def _store_real(record: dict) -> bool:
+                    live_settings = record.get("settings") or {}
+                    if not isinstance(live_settings, dict):
+                        return False
+                    if not live_settings.get("emotion_enabled"):
+                        return False
+                    since = live_settings.get("family_share_since")
+                    created = event.get("created_at")
+                    shared = bool(
+                        item.get("share_authorized")
+                        and epochs.get("share")
+                        == st.session_state.get("share_epoch")
+                        and live_settings.get("family_share_enabled")
+                        and isinstance(since, (int, float))
+                        and not isinstance(since, bool)
+                        and since > 0
+                        and isinstance(created, (int, float))
+                        and float(created) >= float(since)
+                    )
+                    return emotion_assessment.store_emotion_event(
+                        record,
+                        event,
+                        namespace=emotion_assessment.EMOTION_NAMESPACE,
+                        authorized=shared,
+                    )
+
+                if session_store.mutate_record(token, _store_real):
+                    changed = True
+        except Exception:
+            # A corrupt/poison result is dropped; later results still drain.
+            continue
+
+
 def _attach_text_metrics(content: str) -> None:
     features = analyze_text(content)
     if not features:
@@ -252,6 +567,7 @@ def _append_user_message(
     live_enabled: bool,
     defer_reply: bool = True,
     voice: bool = False,
+    audio_bytes: bytes | None = None,
 ) -> None:
     clean_content = content.strip()
     if not clean_content:
@@ -347,11 +663,22 @@ def _append_user_message(
         )
         return
 
+    turn_id = uuid.uuid4().hex[:12]
     st.session_state["chat_messages"].append(
-        {"role": "user", "content": clean_content}
+        {"role": "user", "content": clean_content, "mid": turn_id}
     )
     st.session_state["user_turns"] += 1
     user_turns = st.session_state["user_turns"]
+    # Only accepted own turns reach this point, so guard-blocked crisis /
+    # emergency / out-of-scope inputs never enter preference or emotion data.
+    plan = _begin_companion_turn(
+        clean_content,
+        turn_id,
+        audio_bytes=audio_bytes,
+        api_key=api_key,
+        live=bool(live_enabled and api_key),
+    )
+    plan_for_reply = None if preferences.plan_is_empty(plan) else plan
     _queue_observation(clean_content)
     _attach_text_metrics(clean_content)
 
@@ -367,6 +694,12 @@ def _append_user_message(
         st.session_state["pending_reply"] = {
             "user_turns": user_turns,
             "empathy": empathy_active,
+            "plan": plan_for_reply,
+            # Tie a captured plan to the profile epoch.  Switching the
+            # profile branch off (or clearing/resetting) invalidates pending
+            # personalisation immediately, even if it is switched back on
+            # before this deferred reply finishes.
+            "profile_epoch": st.session_state.get("profile_epoch", ""),
         }
         st.session_state["chat_completed"] = False
         return
@@ -391,6 +724,7 @@ def _append_user_message(
             empathy=empathy_active,
             meta=meta,
             voice=True,
+            personalization_plan=plan_for_reply,
         )
         tts_voice = get_tts_voice(get_speech_language())
         turn_key = f"vt-{time.time_ns()}"
@@ -417,6 +751,7 @@ def _append_user_message(
                 response_language=get_response_language(),
                 empathy=empathy_active,
                 voice=voice,
+                personalization_plan=plan_for_reply,
             )
             reply = result.content
             mode = "deepseek"
@@ -483,6 +818,16 @@ def _complete_pending_reply(
     user_turns = pending["user_turns"]
     meta: dict[str, int] = {}
     pieces: list[str] = []
+    # A plan captured when the turn was accepted is used only if the profile
+    # branch is still on at reply time; switching it off must take effect for
+    # the pending reply immediately.
+    plan_for_reply = pending.get("plan")
+    if preferences.plan_is_empty(plan_for_reply):
+        plan_for_reply = None
+    elif not session_store.get_settings(current_token()).get("profile_enabled"):
+        plan_for_reply = None
+    elif pending.get("profile_epoch") != st.session_state.get("profile_epoch"):
+        plan_for_reply = None
 
     def _accumulate(stream):
         for piece in stream:
@@ -500,6 +845,7 @@ def _complete_pending_reply(
                     response_language=get_response_language(),
                     empathy=pending["empathy"],
                     meta=meta,
+                    personalization_plan=plan_for_reply,
                 )
                 st.write_stream(_accumulate(stream))
             except DeepSeekBudgetExceeded:
@@ -1240,8 +1586,16 @@ def _handle_call_utterance(
     # LLM+TTS pipeline continues on a background thread. This fragment run
     # ends immediately; the browser's reply pings drive the reruns that
     # push audio segments as they land (_drain_voice_turn).
+    turn_audio = b""
+    if local_text is None:
+        turn_audio = audio_bytes or (spec_entry or {}).get("audio") or b""
     voice_turn_result = _append_user_message(
-        transcription.text, api_key, live_enabled, defer_reply=False, voice=True
+        transcription.text,
+        api_key,
+        live_enabled,
+        defer_reply=False,
+        voice=True,
+        audio_bytes=turn_audio or None,
     )
     _attach_speech_metric(transcription.text, transcription.duration_ms)
 
@@ -1399,6 +1753,7 @@ def _vision_dialog_body() -> None:
         pass
     _drain_observation_notes()
     _drain_informant_reports()
+    _drain_companion_results()
     _drain_voice_turn()
     vision_error = st.session_state.pop("vision_error", None)
     if vision_error == "too_short":
@@ -1440,6 +1795,8 @@ def main() -> None:
     _initialize_state()
     _drain_observation_notes()
     _drain_informant_reports()
+    if _drain_companion_results():
+        st.rerun()
     _drain_voice_turn()
     sync_browser_history()
     sync_captures()
@@ -1529,6 +1886,7 @@ def main() -> None:
             unsafe_allow_html=True,
         )
 
+    render_preferences_panel()
     conversation = st.container()
     _render_topic_card(api_key, live_enabled)
     with conversation:
@@ -1690,7 +2048,13 @@ def main() -> None:
                         # types out in chat and is read aloud per the autoplay
                         # setting — the voice input only changes how the user
                         # spoke, not how the companion answers.
-                        _append_user_message(heard, api_key, live_enabled)
+                        # The acoustic branch may look at *this* user's
+                        # server-transcribed clip only.  Browser-local ASR
+                        # takes the other branch above and never sets
+                        # audio_bytes here, so it stays text-only.
+                        _append_user_message(
+                            heard, api_key, live_enabled, audio_bytes=audio_bytes
+                        )
                         _attach_speech_metric(heard, transcription.duration_ms)
                     st.rerun()
     elif typed_text and typed_text.strip():

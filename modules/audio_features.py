@@ -135,3 +135,39 @@ def analyze_wav(wav_bytes: bytes) -> dict[str, float] | None:
         ),
         "f0_sd_st": round(f0_sd_st, 2),
     }
+
+
+def spectral_flatness(wav_bytes: bytes) -> float | None:
+    """Median Wiener entropy of active frames (0 = tonal, ~0.56 = white noise).
+
+    Used only as an input-quality signal by the companion audio gate.  It is
+    deliberately not part of ``analyze_wav``'s clinical-descriptive features
+    and never maps to an emotion label.
+    """
+    decoded = _decode_wav(wav_bytes)
+    if not decoded:
+        return None
+    x, rate = decoded
+    x = x[: int(_MAX_ANALYZE_SECONDS * rate)]
+    if x.size < rate // 2 or rate < 4000:
+        return None
+    frame = max(int(0.032 * rate), 64)
+    hop = max(frame // 2, 1)
+    if x.size < frame:
+        return None
+    count = (x.size - frame) // hop + 1
+    idx = np.arange(count)[:, None] * hop + np.arange(frame)[None, :]
+    frames = x[idx]
+    active = np.sqrt(np.mean(frames * frames, axis=1)) > 1e-4
+    if not np.any(active):
+        return None
+    frames = frames[active] * np.hanning(frame)
+    power = np.abs(np.fft.rfft(frames, axis=1)) ** 2
+    freqs = np.fft.rfftfreq(frame, 1.0 / rate)
+    band = (freqs >= 100.0) & (freqs <= min(4000.0, rate / 2.0))
+    if int(band.sum()) < 4:
+        return None
+    power = power[:, band] + 1e-12
+    geometric = np.exp(np.mean(np.log(power), axis=1))
+    arithmetic = np.mean(power, axis=1)
+    return float(np.median(geometric / arithmetic))

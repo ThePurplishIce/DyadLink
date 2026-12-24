@@ -95,6 +95,21 @@ def reset_token_bound_state() -> None:
         "_language_restored",
         "a11y",
         "a11y_contrast_box",
+        "profile_enabled",
+        "profile_enabled_toggle",
+        "emotion_enabled",
+        "emotion_enabled_toggle",
+        "family_share_enabled",
+        "family_share_enabled_toggle",
+        "emotion_demo_mode",
+        "emotion_demo_mode_toggle",
+        "profile_epoch",
+        "emotion_epoch",
+        "demo_epoch",
+        "share_epoch",
+        "profile_backfill_done",
+        "pending_reply",
+        "companion_active_turn_ids",
     ):
         st.session_state.pop(key, None)
 
@@ -244,6 +259,31 @@ def clear_browser_history() -> None:
     for key in ("auto_memory_log", "informant_report", "informant_report_turn",
                 "vision_captures", "vision_last_capture_id"):
         st.session_state.pop(key, None)
+    _reset_companion_session()
+
+
+def _reset_companion_session() -> None:
+    """Forget companion switches/epochs and invalidate in-flight results.
+
+    Stored profile/emotion data is cleared separately through the session
+    store so this helper stays safe for both history deletion and full erase.
+    """
+    for key in (
+        "profile_enabled",
+        "profile_enabled_toggle",
+        "emotion_enabled",
+        "emotion_enabled_toggle",
+        "family_share_enabled",
+        "family_share_enabled_toggle",
+        "emotion_demo_mode",
+        "emotion_demo_mode_toggle",
+        "profile_backfill_done",
+        "pending_reply",
+        "companion_active_turn_ids",
+    ):
+        st.session_state.pop(key, None)
+    for epoch_key in ("profile_epoch", "emotion_epoch", "demo_epoch", "share_epoch"):
+        st.session_state[epoch_key] = uuid.uuid4().hex
 
 
 def read_consent_state() -> str:
@@ -261,3 +301,4 @@ def clear_all_storage() -> None:
     st.session_state.pop(_TOKEN_SESSION, None)
     st.session_state[_STATE_KEY] = []
     st.session_state[_CLEARED_KEY] = time.time()
+    _reset_companion_session()

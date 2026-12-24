@@ -7,6 +7,7 @@ from modules.browser_history import (
     read_consent_state,
     set_consent_storage,
 )
+from modules.companion_controls import render_companion_controls
 from modules.i18n import render_language_selector, tr
 from modules.ui import render_brand
 
@@ -37,6 +38,21 @@ def _clear_conversation_state() -> None:
         "vision_captures",
         "vision_last_capture_id",
         "vision_error",
+        "profile_enabled",
+        "emotion_enabled",
+        "family_share_enabled",
+        "emotion_demo_mode",
+        "profile_epoch",
+        "emotion_epoch",
+        "demo_epoch",
+        "share_epoch",
+        "pending_reply",
+        "profile_enabled_toggle",
+        "emotion_enabled_toggle",
+        "family_share_enabled_toggle",
+        "emotion_demo_mode_toggle",
+        "profile_backfill_done",
+        "companion_active_turn_ids",
     )
     for key in keys:
         st.session_state.pop(key, None)
@@ -183,6 +199,7 @@ def render_consent_controls() -> None:
             settings["tts_slow"] = slow_new
             session_store.save_settings(token, settings)
             st.rerun()
+        render_companion_controls()
         if st.button(
             tr("revoke_exit"),
             key="withdraw_external_processing_consent",
