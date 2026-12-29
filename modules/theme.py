@@ -32,9 +32,9 @@ GLOBAL_CSS = """
 }
 
 /* ---------- canvas ---------- */
-.stApp {
-  background: var(--sky) url("app/static/ui/yard.svg") center bottom / cover no-repeat fixed;
-}
+body { background: var(--sky) url("app/static/ui/yard.svg") center bottom / cover no-repeat fixed; }
+#yard3d-canvas { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+.stApp { background: transparent; }
 .stApp, .stApp button, .stApp input, .stApp textarea, .stApp [data-testid="stMarkdownContainer"] {
   font-family: var(--font-ui) !important;
 }
@@ -66,7 +66,7 @@ GLOBAL_CSS = """
 /* ---------- chrome ---------- */
 [data-testid="stDecoration"], [data-testid="stMainMenu"], [data-testid="stToolbarActions"],
 footer, .stDeployButton { display: none !important; }
-header[data-testid="stHeader"] { height: 5.2rem; background: var(--sky) !important; border-bottom: var(--edge); }
+header[data-testid="stHeader"] { height: 5.2rem; background: transparent !important; border-bottom: none; }
 [data-testid="stToolbar"] { background: transparent !important; }
 button[data-testid="stExpandSidebarButton"] {
   position: fixed !important; top: 0.7rem; left: 0.8rem; z-index: 999991;
@@ -120,7 +120,12 @@ section[data-testid="stSidebar"] .sidebar-section-label {
   box-shadow: 0 6px 0 var(--leaf-lip) !important;
 }
 .stApp button[kind="primary"] *, .stApp button[kind="primaryFormSubmit"] * { color: #fff !important; }
-.stApp .stButton button:hover:not(:disabled), .stApp [data-testid="stFormSubmitButton"] button:hover:not(:disabled) { filter: brightness(1.05); }
+.stApp .stButton button:hover:not(:disabled), .stApp .stDownloadButton button:hover:not(:disabled), .stApp [data-testid="stFormSubmitButton"] button:hover:not(:disabled) { filter: brightness(1.05); transform: translateY(-2px); }
+div[data-testid="stChatMessage"] { animation: bz-pop-in 0.4s cubic-bezier(.2, 1.3, .4, 1) backwards; }
+.st-key-dock a { transition: transform 0.1s ease, box-shadow 0.1s ease, background 0.15s ease; }
+.st-key-dock a:hover { transform: translateY(-2px); }
+@keyframes bz-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-2.5deg); } 75% { transform: rotate(2.5deg); } }
+.st-key-topic_card .stButton button:hover:not(:disabled) { animation: bz-wiggle 0.3s ease-in-out 2; }
 .stApp .stButton button:active:not(:disabled), .stApp [data-testid="stFormSubmitButton"] button:active:not(:disabled) {
   transform: translateY(5px); box-shadow: 0 1px 0 rgba(106, 66, 34, 0.45) !important;
 }
@@ -146,8 +151,16 @@ div[data-testid="stPopoverBody"] {
 }
 
 /* ---------- home: the yard ---------- */
-.bz-friend { display: block; margin: 0 auto; height: min(56vh, 31rem); max-width: 100%; object-fit: contain; filter: drop-shadow(0 12px 8px rgba(47, 90, 30, 0.35)); animation: bz-bob 3.6s ease-in-out infinite; }
+.bz-friendspace { display: block; margin: 0 auto; height: min(63vh, 34rem); }
 @keyframes bz-bob { 50% { transform: translateY(-9px); } }
+@keyframes bz-pop-in { from { transform: translateY(46px) scale(0.82); opacity: 0; } }
+.bz-bubble { animation: bz-pop-in 0.5s cubic-bezier(.2, 1.5, .4, 1) 0.18s backwards; }
+.st-key-hero_actions { animation: bz-pop-in 0.5s cubic-bezier(.2, 1.5, .4, 1) 0.34s backwards; }
+.st-key-topic_card { animation: bz-pop-in 0.5s cubic-bezier(.2, 1.5, .4, 1) 0.5s backwards; }
+.st-key-hero_video_cta button:not(:disabled):not(:active) { animation: bz-invite 2.6s ease-in-out 1.2s infinite; }
+@keyframes bz-invite { 0%, 100% { transform: scale(1); } 6% { transform: scale(1.05) rotate(-1deg); } 12% { transform: scale(1.05) rotate(1deg); } 18% { transform: scale(1); } }
+.st-key-hero_voice_cta button:not(:disabled), .st-key-hero_video_cta button:not(:disabled) { transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease; }
+.st-key-hero_voice_cta button:hover:not(:disabled), .st-key-hero_video_cta button:hover:not(:disabled) { transform: translateY(-3px) scale(1.02); filter: brightness(1.06); }
 .bz-bubble {
   position: relative; margin: 0 0 0.4rem; padding: 0.9rem 1.4rem;
   background: var(--paper); border: 4px solid var(--wood); border-radius: 30px; box-shadow: var(--lip);
@@ -242,7 +255,9 @@ body:has(.obs-open-marker) .st-key-obs_drawer_btn { right: var(--drawer-w); z-in
   .st-key-dock a { padding: 0.2rem 0.55rem; }
   .st-key-dock a p { font-size: 0.95rem !important; }
   .st-key-dock a > span:has([data-testid="stIconMaterial"]) { display: none; }
-  .bz-friend { height: 13vh; }
+  .bz-friendspace { height: 30vh; margin-bottom: -1.6rem; }
+  .st-key-yard .st-key-hero_actions, .st-key-yard [data-testid="stHorizontalBlock"] { position: relative; z-index: 1; }
+  body .st-key-obs_drawer_btn.st-key-obs_drawer_btn button p { font-size: 0.95rem; }
   .st-key-hero_actions [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 0.5rem !important; }
   .st-key-hero_actions [data-testid="stColumn"] { min-width: 0 !important; }
   .bz-bubble { margin: 0; padding: 0.5rem 0.9rem; }
@@ -250,7 +265,8 @@ body:has(.obs-open-marker) .st-key-obs_drawer_btn { right: var(--drawer-w); z-in
   .bz-bubble p { display: none; }
   .bz-bubble::before { display: none; }
   .st-key-hero_voice_cta button, .st-key-hero_video_cta button { min-height: 4.6rem !important; }
-  .st-key-hero_voice_cta button p, .st-key-hero_video_cta button p { font-size: 1.15rem !important; }
+  .st-key-hero_voice_cta button p, .st-key-hero_video_cta button p { font-size: 1.12rem !important; }
+  .st-key-hero_voice_cta button, .st-key-hero_video_cta button { padding-inline: 0.2rem; }
   .st-key-obs_drawer_btn { top: 0.7rem; right: 0.8rem; width: auto !important; z-index: 999991; }
   body .st-key-obs_drawer_btn.st-key-obs_drawer_btn button { min-height: 3.2rem; padding: 0.3rem 0.8rem; border: var(--edge) !important; border-radius: 999px !important; writing-mode: horizontal-tb; }
   body:has(.obs-open-marker) .st-key-obs_drawer_btn { display: none; }

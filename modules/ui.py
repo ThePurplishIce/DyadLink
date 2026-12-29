@@ -2,6 +2,7 @@ import json
 from html import escape
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from modules import session_store
 from modules.browser_history import current_token
@@ -13,6 +14,28 @@ _A11Y_SCALES = (1.0, 1.15, 1.3, 1.5)
 
 def render_global_styles() -> None:
     st.markdown(f"<style>{GLOBAL_CSS}</style>", unsafe_allow_html=True)
+    # Boot the 3D companion yard in the parent page. The component iframe is
+    # same-origin, and the module script it injects keeps rendering across
+    # reruns because it lives in the parent document, guarded against
+    # duplicate insertion.
+    components.html(
+        """
+        <script>
+        (function () {
+          try {
+            var doc = parent.document;
+            if (doc.getElementById("yard3d-boot")) return;
+            var tag = doc.createElement("script");
+            tag.type = "module";
+            tag.id = "yard3d-boot";
+            tag.src = "/app/static/yard3d.js";
+            doc.body.appendChild(tag);
+          } catch (err) { /* cross-origin or embedded context — no 3D yard */ }
+        })();
+        </script>
+        """,
+        height=0,
+    )
 
 
 def _a11y_state() -> dict:

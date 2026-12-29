@@ -1,0 +1,2 @@
+sun.glb :: "Sun with beams" by Andrew McHugh :: CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/) :: https://poly.pizza/m/6fIXQtUSXy4
+butterfly.glb :: "Butterfly" by Poly by Google :: CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/) :: https://poly.pizza/m/e9NAQQrCbLu

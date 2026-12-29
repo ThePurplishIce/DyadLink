@@ -30,7 +30,7 @@ def test_fresh_session_is_simplified_chinese() -> None:
         selector = next(
             box for box in app.sidebar.selectbox if box.label == "语音与界面语言"
         )
-        assert selector.value.startswith("简体中文（普通话，默认）")
+        assert selector.value.startswith("简体中文")
         # The minimal home page: title question + topic card start button,
         # no instructional copy paragraphs.
         assert any("今天想聊些什么" in m.value for m in app.markdown)

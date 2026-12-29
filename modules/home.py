@@ -1133,13 +1133,12 @@ def _render_yard(api_key: str | None, live_enabled: bool) -> tuple[bool, bool]:
     with st.container(key="yard"):
         friend, talk = st.columns([1, 1.5], gap="medium", vertical_alignment="center")
         friend.markdown(
-            '<img class="bz-friend" src="app/static/ui/xiaoban.webp" alt="">',
+            '<div class="bz-friendspace" aria-hidden="true"></div>',
             unsafe_allow_html=True,
         )
         with talk:
             st.markdown(
-                f'<div class="bz-bubble"><h1>{escape(tr("hero_hello"))}</h1>'
-                f'<p>{escape(tr("hero_invite"))}</p></div>',
+                f'<div class="bz-bubble"><h1>{escape(tr("hero_hello"))}</h1></div>',
                 unsafe_allow_html=True,
             )
             with st.container(key="hero_actions"):
