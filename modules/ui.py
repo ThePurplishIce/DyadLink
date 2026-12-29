@@ -21,36 +21,25 @@ def render_global_styles() -> None:
     components.html(
         """
         <script>
-        (async function () {
+        (function () {
           try {
             var doc = parent.document;
             if (doc.getElementById("yard3d-boot")) return;
-            // Community Cloud mounts the app under "/~/+/"; root-absolute
-            // "/app/static/..." bypasses that prefix and hits an auth redirect
-            // there, while locally the plain path is correct. Probe both and
-            // keep whichever really serves JavaScript.
-            var base = null;
-            var prefixes = ["/~/+", ""];
-            for (var i = 0; i < prefixes.length; i++) {
-              try {
-                var probe = await fetch(prefixes[i] + "/app/static/yard3d.js");
-                var ct = probe.headers.get("content-type") || "";
-                if (probe.ok && ct.indexOf("javascript") !== -1) {
-                  base = prefixes[i] + "/app/static/";
-                  break;
-                }
-              } catch (err) { /* cross-origin redirect — try next prefix */ }
-            }
-            if (!base) return;
-
-            var tag = doc.createElement("script");
-            tag.type = "module";
-            tag.id = "yard3d-boot";
-            tag.src = base + "yard3d.js";
-            doc.body.appendChild(tag);
-
-            // yard3d.js itself patches the parent page's relative asset
-            // references once loaded (it persists; this iframe does not).
+            // Community Cloud mounts the app under "/~/+/" while locally the
+            // plain path is correct — and this boot iframe is destroyed long
+            // before any async probing could finish. So inject both
+            // candidates synchronously and let the browser sort it out: the
+            // wrong one fails its MIME check, the right one loads, and the
+            // module's own boot guard makes a double-load harmless. The
+            // script tags live in the parent document, so they keep loading
+            // after this iframe is gone.
+            ["yard3d-boot", "yard3d-boot-alt"].forEach(function (id, i) {
+              var tag = doc.createElement("script");
+              tag.type = "module";
+              tag.id = id;
+              tag.src = (i === 0 ? "/~/+/app/static/yard3d.js" : "/app/static/yard3d.js");
+              doc.body.appendChild(tag);
+            });
           } catch (err) { /* cross-origin or embedded context — no 3D yard */ }
         })();
         </script>
