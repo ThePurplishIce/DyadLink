@@ -647,6 +647,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
   const latEl = els[".dlv-lat"];
   const vstateEl = els[".dlv-vstate"];
   const pauseEl = els[".dlv-pause"];
+  const exprEl = root.querySelector(".dlv-expr");
   const meters = {};
   root.querySelectorAll(".dlv-m").forEach((m) => {
     meters[m.dataset.k] = {
@@ -877,6 +878,17 @@ function createSession(root, parentElement, cfg, setStateValue) {
     const gazeText =
       v.gazeR == null && v.gazeL == null ? "--" : `${gx >= 0 ? "R " : "L "}${Math.abs(gx).toFixed(2)}`;
     setMeter("gaze", gx, gazeText);
+    if (exprEl) {
+      const parts = [];
+      if (smile != null && smile >= 0.5) parts.push(lbl("vlbl_expr_smile", "smiling"));
+      if (v.blink != null && v.blink >= 0.6) parts.push(lbl("vlbl_expr_blink", "eyes closing"));
+      if (v.topUnits && v.topUnits.length) parts.push(v.topUnits.join(" · "));
+      const text = parts.length
+        ? parts.join(" · ")
+        : lbl("vlbl_expr_none", "neutral / no strong action unit");
+      if (exprEl.textContent !== text) exprEl.textContent = text;
+      exprEl.classList.add("on");
+    }
     if (vstateEl) {
       let cls = "dlv-vstate";
       let label = lbl("vlbl_listening", "LISTENING");
@@ -906,6 +918,10 @@ function createSession(root, parentElement, cfg, setStateValue) {
       meshCtx.clearRect(0, 0, meshCanvas.width, meshCanvas.height);
     }
     for (const key of Object.keys(meters)) setMeter(key, 0, "--");
+    if (exprEl) {
+      exprEl.textContent = "";
+      exprEl.classList.remove("on");
+    }
     if (fpsEl) fpsEl.textContent = "-- FPS";
     if (latEl) {
       latEl.textContent = "";
@@ -1276,6 +1292,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
     let gazeL = null;
     let gazeR = null;
     let brightness = null;
+    let topUnits = null;
     if (
       video &&
       video.readyState >= 2 &&
@@ -1314,6 +1331,14 @@ function createSession(root, parentElement, cfg, setStateValue) {
         if (faces && faces.length) {
           next.faceFound = true;
           const cats = faces[0].categories || [];
+          // Dominant facial action units for the developer read-out: the
+          // strongest blendshape scores, exactly as the model reports them —
+          // expression cues, not an emotion judgement.
+          next.topUnits = cats
+            .filter((c) => c && c.score >= 0.25)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 3)
+            .map((c) => `${c.categoryName} ${c.score.toFixed(2)}`);
           next.jaw = categoryScore(cats, "jawOpen");
           const bl = categoryScore(cats, "eyeBlinkLeft");
           const br = categoryScore(cats, "eyeBlinkRight");
@@ -1379,13 +1404,14 @@ function createSession(root, parentElement, cfg, setStateValue) {
       gazeL = lastFaceResult.gazeL;
       gazeR = lastFaceResult.gazeR;
       brightness = lastFaceResult.brightness;
+      topUnits = lastFaceResult.topUnits;
     }
 
     setFace(faceFound);
     try {
       renderMesh(faceFound ? landmarks : null, t, { pitch, yaw, roll });
       updateHud(t, {
-        rms, jaw, blink, pitch, yaw, roll, smileL, smileR, brow, gazeL, gazeR,
+        rms, jaw, blink, pitch, yaw, roll, smileL, smileR, brow, gazeL, gazeR, topUnits,
       });
     } catch (err) {
       /* HUD is best-effort; never break detection */
@@ -2229,6 +2255,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
 
   function update(newCfg) {
     personalChangeEnabled = !!(newCfg && newCfg.personalChangeEnabled === true);
+    root.classList.toggle("dev", !!(newCfg && newCfg.devMode === true));
     const L2 = newCfg && newCfg.strings ? newCfg.strings : null;
     if (L2 && Object.keys(L2).length) L = L2;
     applyLabels();

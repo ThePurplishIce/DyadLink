@@ -334,6 +334,14 @@ _VISION_CSS = """
 /* ---- game skin: a big companion, a small self view, large round keys.
         Technical read-outs stay in the DOM but are not shown. ---- */
 .dlv-panel-h, .dlv-meters, .dlv-mesh, .dlv-voicepath, .dlv-pause { display: none; }
+/* developer mode: bring the technical read-outs back. The meters stay
+   hidden in voice-only calls — there is no camera to measure. */
+.dlv.dev .dlv-panel-h { display: flex; }
+.dlv.dev:not(.voice) .dlv-meters { display: grid; }
+.dlv.dev .dlv-mesh { display: block; }
+.dlv.dev .dlv-voicepath, .dlv.dev .dlv-pause { display: inline; }
+.dlv-expr { display: none; margin-top: 0.3rem; font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.08em; color: var(--mut); }
+.dlv.dev:not(.voice) .dlv-expr.on { display: block; }
 .dlv-peer-name { font-size: 1.6rem; }
 .dlv-status { font-size: 1.1rem; }
 .dlv-livechip { font-family: inherit; font-size: 0.9rem; letter-spacing: 0; background: #fffdf6; }
@@ -436,6 +444,7 @@ _VISION_HTML = f"""
         <canvas class="dlv-wave"></canvas>
       </div>
       <div class="dlv-meters">{_METERS}</div>
+      <div class="dlv-expr" aria-live="off"></div>
     </section>
   </div>
   <div class="dlv-controlbar">
@@ -532,6 +541,9 @@ def _component_strings() -> dict[str, str]:
         "vlbl_yaw": tr("vlbl_yaw"),
         "vlbl_roll": tr("vlbl_roll"),
         "vlbl_gaze": tr("vlbl_gaze"),
+        "vlbl_expr_smile": tr("vlbl_expr_smile"),
+        "vlbl_expr_blink": tr("vlbl_expr_blink"),
+        "vlbl_expr_none": tr("vlbl_expr_none"),
     }
 
 
@@ -555,6 +567,7 @@ def mount_vision_observer(
     call_reply: dict | None = None,
     video: bool = True,
     personal_change_enabled: bool = False,
+    dev_mode: bool = False,
 ):
     """Mount the observation component and return its ``ComponentResult``.
 
@@ -577,6 +590,7 @@ def mount_vision_observer(
             "avatarBase": _avatar_base(),
             "video": video,
             "personalChangeEnabled": bool(personal_change_enabled),
+            "devMode": bool(dev_mode),
         },
         width="stretch",
         height="content",

@@ -1856,6 +1856,9 @@ def _vision_dialog_body() -> None:
         video=not voice_only,
         call_reply=st.session_state.get("call_reply"),
         personal_change_enabled=personal_change_enabled,
+        dev_mode=bool(
+            session_store.get_settings(current_token()).get("vision_dev_mode_enabled")
+        ),
     )
     capture = record_result(res)
     if capture is not None:
