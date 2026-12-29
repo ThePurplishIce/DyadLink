@@ -1,3 +1,4 @@
+# Rebuild marker: dependency file changes force Streamlit Community Cloud to restart the app process; plain code pushes only sync files in place, which leaves imported modules stale.
 streamlit==1.67.0
 plotly==7.1.0
 httpx==0.28.1
