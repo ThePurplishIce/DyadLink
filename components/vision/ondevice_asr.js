@@ -40,7 +40,9 @@
       prefix = path.slice(0, ci);
     } else {
       const base = (document.baseURI || "").replace(/^https?:\/\/[^/]+/, "");
-      prefix = base.replace(/\/+$/, "");
+      // Strip the inherited query string ("?c=..." on Community Cloud) —
+      // otherwise it lands in the middle of the asset path.
+      prefix = base.split(/[?#]/)[0].replace(/\/+$/, "");
     }
     return `${prefix}/app/static/asr/`;
   }

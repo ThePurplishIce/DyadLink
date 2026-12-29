@@ -21,13 +21,16 @@
 // itself — the most reliable carrier of the mount. Locally the base is "/"
 // and the prefix is empty; self-hosted baseUrlPath deployments resolve
 // correctly too. Real path-mounted frames ("/component/...") are handled
-// first for completeness.
+// first for completeness. The inherited baseURI also carries the app
+// document's query string (Community Cloud appends "?c=..." context params),
+// which must be stripped or it lands in the middle of the asset path and the
+// request falls back to the app HTML instead of the static file.
 function dlMountPrefix() {
   const path = (window.location && window.location.pathname) || "";
   const ci = path.indexOf("/component/");
   if (ci >= 0) return path.slice(0, ci);
   const base = (document.baseURI || "").replace(/^https?:\/\/[^/]+/, "");
-  return base.replace(/\/+$/, "");
+  return base.split(/[?#]/)[0].replace(/\/+$/, "");
 }
 
 function avatarAssetUrl(base, name) {
