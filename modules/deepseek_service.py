@@ -475,10 +475,17 @@ def generate_reply(
     empathy: bool = False,
     voice: bool = False,
     personalization_plan: dict[str, object] | None = None,
+    observation_context: str | None = None,
 ) -> AssistantReply:
     _check_budget()
     request_messages, model = _build_reply_request(
-        messages, user_turns, response_language, empathy, voice, personalization_plan
+        messages,
+        user_turns,
+        response_language,
+        empathy,
+        voice,
+        personalization_plan,
+        observation_context,
     )
     body = {
         "model": model,
@@ -541,6 +548,7 @@ def _build_reply_request(
     empathy: bool,
     voice: bool = False,
     personalization_plan: dict[str, object] | None = None,
+    observation_context: str | None = None,
 ) -> tuple[list[dict[str, str]], str]:
     if (
         not messages
@@ -578,6 +586,11 @@ def _build_reply_request(
     system_content = f"{SYSTEM_PROMPT}\n{instruction}"
     if plan_block:
         system_content = f"{system_content}\n\n{plan_block}"
+    if isinstance(observation_context, str) and observation_context.strip():
+        system_content = (
+            f"{system_content}\n\n"
+            f"{observation_context.strip()[:1200]}"
+        )
     request_messages = [
         {"role": "system", "content": system_content},
         *api_messages,
@@ -595,6 +608,7 @@ def generate_reply_stream(
     meta: dict[str, int] | None = None,
     voice: bool = False,
     personalization_plan: dict[str, object] | None = None,
+    observation_context: str | None = None,
 ):
     """Streaming variant of ``generate_reply`` — yields content deltas.
 
@@ -605,7 +619,13 @@ def generate_reply_stream(
     """
     _check_budget()
     request_messages, model = _build_reply_request(
-        messages, user_turns, response_language, empathy, voice, personalization_plan
+        messages,
+        user_turns,
+        response_language,
+        empathy,
+        voice,
+        personalization_plan,
+        observation_context,
     )
     body = {
         "model": model,

@@ -99,6 +99,27 @@ def test_non_numeric_values_ignored(store) -> None:
     )
 
 
+def test_personal_change_stats_exclude_unqualified_legacy_face_samples(store) -> None:
+    baseline.record_sample(
+        "tok-quality",
+        {"ts": 1.0, "pause_per_min": 2.0, "smile_ratio": 0.1},
+    )
+    baseline.record_sample(
+        "tok-quality",
+        {
+            "ts": 2.0,
+            "pause_per_min": 4.0,
+            "face_quality_v2": 1.0,
+            "smile_ratio": 0.7,
+        },
+    )
+    stats = baseline.quality_feature_stats("tok-quality")
+    assert stats["pause_per_min"]["n"] == 2.0
+    assert stats["smile_ratio"]["n"] == 1.0
+    assert stats["smile_ratio"]["mean"] == 0.7
+    assert "face_quality_v2" not in stats
+
+
 def test_feature_labels_resolve_in_all_languages() -> None:
     from modules.i18n import _TEXT
 

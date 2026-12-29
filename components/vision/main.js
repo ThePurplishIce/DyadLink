@@ -30,6 +30,12 @@ const DEFAULT_MODEL_URL =
 
 const TARGET_HZ = 30;
 const TICK_MS = 1000 / TARGET_HZ;
+// Keep the 30 Hz audio/sample clock while throttling expensive face inference.
+const FACE_INFERENCE_HZ = 15;
+const FACE_INFERENCE_INTERVAL_MS = 1000 / FACE_INFERENCE_HZ;
+const MAX_FACE_RESULT_AGE_MS = 125;
+const MIN_FACE_POSE_RATIO = 0.65;
+const MIN_LIGHTING_RATIO = 0.70;
 const MAX_LAG_FRAMES = 9; // ±300 ms at 30 Hz
 const MIN_PAUSE_S = 0.25;
 const BLINK_HIGH = 0.5;
@@ -232,7 +238,11 @@ function analyzeVocalPcm16(pcm16, sampleRate) {
   const cap = Math.min(pcm16.length, Math.floor(MAX_SECONDS * sampleRate));
   if (cap < sampleRate / 2) return null;
   const x = new Float32Array(cap);
-  for (let i = 0; i < cap; i++) x[i] = pcm16[i] / 32768.0;
+  let clipped = 0;
+  for (let i = 0; i < cap; i++) {
+    x[i] = pcm16[i] / 32768.0;
+    if (Math.abs(x[i]) >= 0.999) clipped += 1;
+  }
 
   // frame RMS
   const win = Math.max(Math.floor(FRAME_WIN * sampleRate), 1);
@@ -335,6 +345,7 @@ function analyzeVocalPcm16(pcm16, sampleRate) {
     pause_per_min: Math.round((pauses / (duration / 60)) * 10) / 10,
     mean_pause_s: Math.round(meanPause * 100) / 100,
     f0_sd_st: Math.round(f0SdSt * 100) / 100,
+    clipping_ratio: Math.round((clipped / cap) * 100000) / 100000,
   };
 }
 
@@ -404,6 +415,13 @@ function createSession(root, parentElement, cfg, setStateValue) {
   const modelUrl = cfg.modelUrl || visionAssetUrl("face_landmarker.task");
   const callMode = cfg.mode === "call";
   const videoOn = cfg.video !== false; // false = voice-only call
+  let personalChangeEnabled = cfg.personalChangeEnabled === true;
+  const qualityCanvas = document.createElement("canvas");
+  qualityCanvas.width = 32;
+  qualityCanvas.height = 24;
+  const qualityCtx = qualityCanvas.getContext("2d", { willReadFrequently: true });
+  let brightnessCache = null;
+  let brightnessSampleAt = 0;
 
   const els = {};
   for (const sel of [
@@ -566,6 +584,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
     silenceTicks: 0,
     bargeTicks: 0,
     speechStartSample: 0,
+    speechStartTs: 0,
     awaitingReply: false,
     awaitingSince: 0,
     rmsRing: [],
@@ -591,6 +610,35 @@ function createSession(root, parentElement, cfg, setStateValue) {
     if (fillEl) fillEl.style.width = `${Math.round(clamp(frac, 0, 1) * 100)}%`;
   }
 
+  function sampleVideoBrightness() {
+    if (!videoOn || !qualityCtx || !video || video.readyState < 2) {
+      brightnessCache = null;
+      brightnessSampleAt = 0;
+      return null;
+    }
+    const now = performance.now();
+    if (now - brightnessSampleAt < 1000) return brightnessCache;
+    brightnessSampleAt = now;
+    try {
+      qualityCtx.drawImage(video, 0, 0, qualityCanvas.width, qualityCanvas.height);
+      const pixels = qualityCtx.getImageData(
+        0,
+        0,
+        qualityCanvas.width,
+        qualityCanvas.height,
+      ).data;
+      let luma = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        luma += 0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2];
+      }
+      brightnessCache = luma / (pixels.length / 4);
+      return brightnessCache;
+    } catch (err) {
+      brightnessCache = null;
+      return null;
+    }
+  }
+
 
   // ---- live analysis HUD: tracking canvas, feature meters, voice state ----
   const meshCanvas = els[".dlv-mesh"];
@@ -610,6 +658,11 @@ function createSession(root, parentElement, cfg, setStateValue) {
   let faceBox = null;
   let fpsCount = 0;
   let fpsStamp = performance.now();
+  let faceInferenceCount = 0;
+  let faceInferenceMsSum = 0;
+  let lastFaceInferenceAt = 0;
+  let lastFaceResult = null;
+  let replyLatencySamples = [];
   let hudStamp = 0;
   let lastVoiceT = 0;
 
@@ -787,8 +840,24 @@ function createSession(root, parentElement, cfg, setStateValue) {
   function updateHud(t, v) {
     fpsCount += 1;
     if (t - fpsStamp >= 1000) {
-      if (fpsEl) fpsEl.textContent = `${fpsCount} FPS`;
+      const elapsed = Math.max(t - fpsStamp, 1);
+      const tickHz = Math.round((fpsCount * 1000) / elapsed);
+      if (fpsEl) {
+        const faceHz = Math.round((faceInferenceCount * 1000) / elapsed);
+        const meanInferMs = faceInferenceCount
+          ? `${Math.round(faceInferenceMsSum / faceInferenceCount)}ms`
+          : "--";
+        const faceLabel = faceInferenceCount ? `${faceHz}Hz · ${meanInferMs}` : "--";
+        fpsEl.textContent = videoOn
+          ? `${tickHz}fps / ${faceLabel}`
+          : `${tickHz}fps`;
+        fpsEl.title = videoOn
+          ? "UI tick rate / face inference rate / mean inference time"
+          : "UI tick rate";
+      }
       fpsCount = 0;
+      faceInferenceCount = 0;
+      faceInferenceMsSum = 0;
       fpsStamp = t;
     }
     if (v.rms != null && v.rms > 0.02) lastVoiceT = t;
@@ -844,6 +913,12 @@ function createSession(root, parentElement, cfg, setStateValue) {
       latEl.title = "";
     }
     fpsCount = 0;
+    faceInferenceCount = 0;
+    faceInferenceMsSum = 0;
+    fpsStamp = performance.now();
+    lastFaceInferenceAt = 0;
+    lastFaceResult = null;
+    replyLatencySamples = [];
     lastVoiceT = 0;
     if (vstateEl) {
       vstateEl.className = "dlv-vstate";
@@ -889,7 +964,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
       const x = i * barW + barW * 0.18;
       const bw = barW * 0.64;
       const alpha = 0.35 + v * 0.65;
-      ctx.fillStyle = `rgba(37, 99, 255, ${alpha})`;
+      ctx.fillStyle = `rgba(63, 138, 36, ${alpha})`;
       ctx.beginPath();
       if (rounded) {
         ctx.roundRect(x, mid - bh / 2, bw, bh, barW * 0.3);
@@ -1201,54 +1276,110 @@ function createSession(root, parentElement, cfg, setStateValue) {
     let gazeU = null;
     let gazeL = null;
     let gazeR = null;
-    if (video && video.readyState >= 2 && landmarker) {
+    let brightness = null;
+    if (
+      video &&
+      video.readyState >= 2 &&
+      landmarker &&
+      (!lastFaceInferenceAt || t - lastFaceInferenceAt >= FACE_INFERENCE_INTERVAL_MS)
+    ) {
+      const inferStartedAt = performance.now();
+      lastFaceInferenceAt = t;
+      faceInferenceCount += 1;
       try {
         const res = landmarker.detectForVideo(video, t);
         const faces = res && res.faceBlendshapes;
-        if (res && res.faceLandmarks && res.faceLandmarks.length) {
-          landmarks = res.faceLandmarks[0];
-        }
+        const next = {
+          faceFound: false,
+          landmarks:
+            res && res.faceLandmarks && res.faceLandmarks.length
+              ? res.faceLandmarks[0]
+              : null,
+          jaw: null,
+          blink: null,
+          pitch: null,
+          yaw: null,
+          roll: null,
+          smileL: null,
+          smileR: null,
+          frown: null,
+          brow: null,
+          mouthL: null,
+          mouthR: null,
+          gazeD: null,
+          gazeU: null,
+          gazeL: null,
+          gazeR: null,
+          brightness: sampleVideoBrightness(),
+        };
         if (faces && faces.length) {
-          faceFound = true;
+          next.faceFound = true;
           const cats = faces[0].categories || [];
-          jaw = categoryScore(cats, "jawOpen");
+          next.jaw = categoryScore(cats, "jawOpen");
           const bl = categoryScore(cats, "eyeBlinkLeft");
           const br = categoryScore(cats, "eyeBlinkRight");
-          if (bl != null || br != null) blink = Math.max(bl || 0, br || 0);
-          smileL = categoryScore(cats, "mouthSmileLeft");
-          smileR = categoryScore(cats, "mouthSmileRight");
+          if (bl != null || br != null) next.blink = Math.max(bl || 0, br || 0);
+          next.smileL = categoryScore(cats, "mouthSmileLeft");
+          next.smileR = categoryScore(cats, "mouthSmileRight");
           const fl = categoryScore(cats, "mouthFrownLeft");
           const fr = categoryScore(cats, "mouthFrownRight");
-          if (fl != null || fr != null) frown = Math.max(fl || 0, fr || 0);
-          brow = categoryScore(cats, "browInnerUp");
-          mouthL = categoryScore(cats, "mouthLeft");
-          mouthR = categoryScore(cats, "mouthRight");
+          if (fl != null || fr != null) next.frown = Math.max(fl || 0, fr || 0);
+          next.brow = categoryScore(cats, "browInnerUp");
+          next.mouthL = categoryScore(cats, "mouthLeft");
+          next.mouthR = categoryScore(cats, "mouthRight");
           // Gaze composites: outward/inward blendshapes combine per side.
-          gazeD =
+          next.gazeD =
             (categoryScore(cats, "eyeLookDownLeft") || 0) +
             (categoryScore(cats, "eyeLookDownRight") || 0);
-          gazeU =
+          next.gazeU =
             (categoryScore(cats, "eyeLookUpLeft") || 0) +
             (categoryScore(cats, "eyeLookUpRight") || 0);
-          gazeL =
+          next.gazeL =
             (categoryScore(cats, "eyeLookOutLeft") || 0) +
             (categoryScore(cats, "eyeLookInRight") || 0);
-          gazeR =
+          next.gazeR =
             (categoryScore(cats, "eyeLookOutRight") || 0) +
             (categoryScore(cats, "eyeLookInLeft") || 0);
           const mats = res.facialTransformationMatrixes;
           if (mats && mats.length) {
             const e = eulerFromMatrix(mats[0].data || mats[0]);
             if (e) {
-              pitch = e.pitch;
-              yaw = e.yaw;
-              roll = e.roll;
+              next.pitch = e.pitch;
+              next.yaw = e.yaw;
+              next.roll = e.roll;
             }
           }
         }
+        lastFaceResult = next;
       } catch (err) {
-        // Skip corrupted frames; detection continues next tick.
+        // Drop a failed result; detection continues on the next sampled frame.
+        lastFaceResult = null;
+      } finally {
+        faceInferenceMsSum += performance.now() - inferStartedAt;
       }
+    }
+    if (
+      lastFaceResult &&
+      t - lastFaceInferenceAt <= MAX_FACE_RESULT_AGE_MS
+    ) {
+      faceFound = lastFaceResult.faceFound;
+      landmarks = lastFaceResult.landmarks;
+      jaw = lastFaceResult.jaw;
+      blink = lastFaceResult.blink;
+      pitch = lastFaceResult.pitch;
+      yaw = lastFaceResult.yaw;
+      roll = lastFaceResult.roll;
+      smileL = lastFaceResult.smileL;
+      smileR = lastFaceResult.smileR;
+      frown = lastFaceResult.frown;
+      brow = lastFaceResult.brow;
+      mouthL = lastFaceResult.mouthL;
+      mouthR = lastFaceResult.mouthR;
+      gazeD = lastFaceResult.gazeD;
+      gazeU = lastFaceResult.gazeU;
+      gazeL = lastFaceResult.gazeL;
+      gazeR = lastFaceResult.gazeR;
+      brightness = lastFaceResult.brightness;
     }
 
     setFace(faceFound);
@@ -1288,6 +1419,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
       yaw, roll,
       smileL, smileR, frown, brow, mouthL, mouthR,
       gazeD, gazeU, gazeL, gazeR,
+      brightness,
     });
     if (callMode) {
       vadUpdate(rms, t, voice);
@@ -1506,13 +1638,9 @@ function createSession(root, parentElement, cfg, setStateValue) {
           0,
           pcmTotal - Math.floor(audioCtx.sampleRate * 0.2),
         );
+        vad.speechStartTs = Math.max(startTs, t - 200);
       }
       return;
-    }
-    if (voiced) {
-      vad.voicedTicks += 1;
-    } else {
-      vad.unvoicedTicks += 1;
     }
     // Real-room robustness: bare energy cannot define speech activity.
     // Ambient noise (fans, traffic, keyboard, room reverb) fluctuates and
@@ -1525,6 +1653,13 @@ function createSession(root, parentElement, cfg, setStateValue) {
     // (2+ consecutive active frames) — isolated noise spikes no longer
     // reset a nearly-complete turn-end silence.
     const periodic = (voice || 0) > 0.2;
+    if (loud) {
+      if (voiced) {
+        vad.voicedTicks += 1;
+      } else {
+        vad.unvoicedTicks += 1;
+      }
+    }
     const active = loud && (periodic || rms > thr * 1.8);
     if (active) {
       vad.activeRun = (vad.activeRun || 0) + 1;
@@ -1660,8 +1795,76 @@ function createSession(root, parentElement, cfg, setStateValue) {
     }
   }
 
+  function summarizeTurnFace(start, end) {
+    if (!personalChangeEnabled || !videoOn || !isFinite(start) || !isFinite(end)) {
+      return null;
+    }
+    const frames = [];
+    for (let i = samples.length - 1; i >= 0; i--) {
+      const frame = samples[i];
+      if (frame.t < start) break;
+      if (frame.t <= end) frames.push(frame);
+    }
+    if (frames.length < 30) return null;
+    const face = frames.filter(
+      (frame) =>
+        frame.jaw != null &&
+        frame.smileL != null &&
+        frame.smileR != null &&
+        isFinite(frame.jaw) &&
+        isFinite(frame.smileL) &&
+        isFinite(frame.smileR),
+    );
+    const faceRatio = face.length / frames.length;
+    if (faceRatio < 0.7) return null;
+    const poseRatio =
+      face.filter(
+        (frame) =>
+          frame.pitch != null &&
+          frame.yaw != null &&
+          Math.abs(frame.pitch) <= 30 &&
+          Math.abs(frame.yaw) <= 35,
+      ).length / face.length;
+    const lightingRatio =
+      face.filter(
+        (frame) =>
+          frame.brightness != null &&
+          frame.brightness >= 35 &&
+          frame.brightness <= 220,
+      ).length / face.length;
+    if (poseRatio < MIN_FACE_POSE_RATIO || lightingRatio < MIN_LIGHTING_RATIO) {
+      return null;
+    }
+    const smiles = face.map((frame) => (frame.smileL + frame.smileR) / 2);
+    const frowns = face.map((frame) => (frame.frown || 0));
+    const jaws = face.map((frame) => frame.jaw);
+    const brows = face
+      .filter((frame) => frame.brow != null && isFinite(frame.brow))
+      .map((frame) => frame.brow);
+    const expressionSeries = [smiles, frowns, brows, jaws].filter(
+      (series) => series.length >= 10,
+    );
+    return {
+      frames: frames.length,
+      face_ratio: r3(faceRatio),
+      pose_ratio: r3(poseRatio),
+      lighting_ratio: r3(lightingRatio),
+      smile_ratio: r3(smiles.filter((value) => value > 0.4).length / smiles.length),
+      frown_ratio: r3(frowns.filter((value) => value > 0.4).length / frowns.length),
+      expressivity_sd:
+        expressionSeries.length >= 3
+          ? r4(
+              expressionSeries.reduce((sum, series) => sum + stddev(series), 0) /
+                expressionSeries.length,
+            )
+          : undefined,
+    };
+  }
+
   function emitUtteranceInner() {
     const trailingSilenceTicks = vad.silenceTicks;
+    const voiceTicks = vad.voicedTicks + vad.unvoicedTicks;
+    const periodicityRatio = voiceTicks ? vad.voicedTicks / voiceTicks : null;
     vad.inSpeech = false;
     vad.speechTicks = 0;
     vad.silenceTicks = 0;
@@ -1670,6 +1873,10 @@ function createSession(root, parentElement, cfg, setStateValue) {
     // silence, not speech. Cut it from the clip (less audio to transcribe,
     // faster ASR) keeping a small margin so word tails are not clipped.
     const trimS = Math.max(0, (trailingSilenceTicks * TICK_MS - 250) / 1000);
+    const turnFace = summarizeTurnFace(
+      Math.max(startTs, vad.speechStartTs || performance.now() - 30000),
+      performance.now() - trailingSilenceTicks * TICK_MS,
+    );
     const endSample = Math.max(
       vad.speechStartSample + Math.floor(audioCtx.sampleRate * 0.2),
       pcmTotal - Math.floor(trimS * audioCtx.sampleRate),
@@ -1695,6 +1902,9 @@ function createSession(root, parentElement, cfg, setStateValue) {
     } catch (err) {
       vocal = null;
     }
+    if (vocal && periodicityRatio != null) {
+      vocal.periodicity_ratio = r3(periodicityRatio);
+    }
 
     // Privacy-first transcription routing: once the on-device recognizer
     // is ready, only text crosses the network. Until then — or if the
@@ -1710,6 +1920,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
         ts: tsNow,
         dur_ms: durMs,
         vocal: vocal || undefined,
+        visual: turnFace || undefined,
       });
     };
     vad.awaitingReply = true;
@@ -1737,6 +1948,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
         ts: tsNow,
         dur_ms: durMs,
         vocal: vocal || undefined,
+        visual: turnFace || undefined,
         local: 1,
       });
     };
@@ -1760,6 +1972,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
         ts: tsNow,
         dur_ms: durMs,
         vocal: vocal || undefined,
+        visual: turnFace || undefined,
       });
     } else {
       if (asr && asr.state === "idle") asr.kickoff();
@@ -1771,6 +1984,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
     vad.specInvalid = false;
     vad.turnSentAt = performance.now() - trailingSilenceTicks * TICK_MS;
     vad.speechStartSample = 0;
+    vad.speechStartTs = 0;
     console.log("[dlv] utterance sent", { durMs: durMs });
     setStatus(L.call_waiting || "Sent — waiting for reply…");
   }
@@ -1847,16 +2061,38 @@ function createSession(root, parentElement, cfg, setStateValue) {
 
   function updateLatency(ms, timings) {
     if (!latEl) return;
-    latEl.textContent = `REPLY ${(ms / 1000).toFixed(1)}s`;
+    if (!isFinite(ms) || ms < 0) return;
+    replyLatencySamples.push(ms);
+    if (replyLatencySamples.length > 30) replyLatencySamples.shift();
+    const sorted = replyLatencySamples.slice().sort((a, b) => a - b);
+    const distribution =
+      sorted.length >= 5
+        ? ` · P50 ${(percentile(sorted, 0.5) / 1000).toFixed(1)}s`
+          + ` · P95 ${(percentile(sorted, 0.95) / 1000).toFixed(1)}s`
+        : "";
+    latEl.textContent = `REPLY ${(ms / 1000).toFixed(1)}s${distribution}`;
     latEl.classList.toggle("ok", ms <= 3000);
     latEl.classList.toggle("slow", ms > 4500);
+    const parts = [];
     if (timings) {
-      const parts = [];
       if (timings.asr_ms) parts.push(`asr ${(timings.asr_ms / 1000).toFixed(1)}s`);
       if (timings.llm_ms) parts.push(`llm ${(timings.llm_ms / 1000).toFixed(1)}s`);
       if (timings.tts_ms) parts.push(`tts ${(timings.tts_ms / 1000).toFixed(1)}s`);
-      if (parts.length) latEl.title = parts.join(" + ");
     }
+    if (sorted.length >= 5) {
+      parts.push(
+        `recent first-audio samples=${sorted.length}; ` +
+        `P50=${Math.round(percentile(sorted, 0.5))}ms; ` +
+        `P95=${Math.round(percentile(sorted, 0.95))}ms`,
+      );
+    }
+    latEl.title = parts.join(" + ");
+  }
+
+  function recordFirstReplyPlayback(sentAt, timings) {
+    if (!sentAt || vad.turnSentAt !== sentAt) return;
+    updateLatency(performance.now() - sentAt, timings);
+    vad.turnSentAt = 0;
   }
 
   function b64ToUrl(b64) {
@@ -1885,6 +2121,10 @@ function createSession(root, parentElement, cfg, setStateValue) {
     replyAudio = new Audio(url);
     replyAudio._url = url;
     routeReplyAudio(replyAudio);
+    const sentAt = vad.turnSentAt;
+    replyAudio.onplaying = () => {
+      recordFirstReplyPlayback(sentAt, pumpSegments._timings);
+    };
     replyAudio.onended = () => {
       URL.revokeObjectURL(url);
       replyAudio = null;
@@ -1899,10 +2139,6 @@ function createSession(root, parentElement, cfg, setStateValue) {
       // A broken segment skips ahead instead of killing the whole reply.
       pumpSegments();
     };
-    if (vad.turnSentAt) {
-      updateLatency(performance.now() - vad.turnSentAt, pumpSegments._timings);
-      vad.turnSentAt = 0;
-    }
     const p = replyAudio.play();
     if (p && p.catch) p.catch(() => {});
   }
@@ -1944,21 +2180,18 @@ function createSession(root, parentElement, cfg, setStateValue) {
         if (zhVoice) utter.voice = zhVoice;
         utter.rate = 0.95;
         setAvatarState("speaking");
+        const sentAt = vad.turnSentAt;
+        utter.onstart = () => {
+          recordFirstReplyPlayback(sentAt, reply.timings);
+        };
         utter.onend = () => { if (running) callCaption(); };
         window.speechSynthesis.speak(utter);
         console.log("[dlv] reply spoken via browser TTS fallback");
       } catch (err) {
         console.error("[dlv] browser TTS fallback failed", err);
       }
-      if (vad.turnSentAt) {
-        updateLatency(performance.now() - vad.turnSentAt, reply.timings);
-        vad.turnSentAt = 0;
-      }
     } else if (!b64s.length && startIndex === 0) {
-      if (vad.turnSentAt) {
-        updateLatency(performance.now() - vad.turnSentAt, reply.timings);
-        vad.turnSentAt = 0;
-      }
+      vad.turnSentAt = 0;
       if (running) {
         setTimeout(() => {
           if (running && !vad.awaitingReply) callCaption();
@@ -1996,6 +2229,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
   }
 
   function update(newCfg) {
+    personalChangeEnabled = !!(newCfg && newCfg.personalChangeEnabled === true);
     const L2 = newCfg && newCfg.strings ? newCfg.strings : null;
     if (L2 && Object.keys(L2).length) L = L2;
     applyLabels();
@@ -2044,7 +2278,11 @@ function createSession(root, parentElement, cfg, setStateValue) {
     setAvatarState("ended");
     const payload = computeFeatures(samples);
     // A voice-only call never saw a face: don't report a 0% face ratio.
-    if (!videoOn) delete payload.face_ratio;
+    if (!videoOn) {
+      delete payload.face_ratio;
+      delete payload.pose_ratio;
+      delete payload.lighting_ratio;
+    }
     payload.captured_at = Date.now();
     // Wall-clock id: unique across component remounts (dialog open/close,
     // language switch), so Python-side dedupe never rejects a real capture.
@@ -2090,6 +2328,23 @@ function createSession(root, parentElement, cfg, setStateValue) {
       if (f.blink != null && isFinite(f.blink)) blinkVals.push(f.blink);
     }
     out.face_ratio = r3(jawVals.length / n);
+    if (jawVals.length) {
+      const faceFrames = s.filter((f) => f.jaw != null && isFinite(f.jaw));
+      out.pose_ratio = r3(
+        faceFrames.filter(
+          (f) =>
+            f.pitch != null &&
+            f.yaw != null &&
+            Math.abs(f.pitch) <= 30 &&
+            Math.abs(f.yaw) <= 35,
+        ).length / faceFrames.length,
+      );
+      out.lighting_ratio = r3(
+        faceFrames.filter(
+          (f) => f.brightness != null && f.brightness >= 35 && f.brightness <= 220,
+        ).length / faceFrames.length,
+      );
+    }
     // Enough usable (non-AI-turn) audio frames to trust the envelope stats.
     out.has_audio = rmsVals.length > Math.min(n * 0.5, 30);
 

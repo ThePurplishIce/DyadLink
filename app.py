@@ -12,7 +12,7 @@ st.set_page_config(
     page_title="DyadLink",
     page_icon="icon.png",
     layout="wide",
-    initial_sidebar_state="auto",
+    initial_sidebar_state="collapsed",
 )
 render_global_styles()
 ensure_bundle_async()
@@ -25,25 +25,35 @@ render_consent_controls()
 render_accessibility()
 render_auth_controls()
 
-navigation = st.navigation(
-    [
-        st.Page(
-            "modules/home.py",
-            title=tr("nav_home"),
-            icon=":material/chat:",
-            default=True,
-        ),
-        st.Page(
-            "modules/history.py",
-            title=tr("nav_history"),
-            icon=":material/history:",
-        ),
-        st.Page(
-            "modules/dashboard.py",
-            title=tr("nav_dashboard"),
-            icon=":material/insights:",
-        ),
-    ],
-    position="sidebar",
-)
+pages = [
+    st.Page(
+        "modules/home.py",
+        title=tr("nav_home"),
+        icon=":material/cottage:",
+        default=True,
+    ),
+    st.Page(
+        "modules/history.py",
+        title=tr("nav_history"),
+        icon=":material/menu_book:",
+    ),
+    st.Page(
+        "modules/dashboard.py",
+        title=tr("nav_dashboard"),
+        icon=":material/lightbulb:",
+    ),
+    st.Page(
+        "modules/family_portal.py",
+        title=tr("nav_family"),
+        icon=":material/groups:",
+    ),
+]
+navigation = st.navigation(pages, position="hidden")
+with st.container(horizontal=True, key="dock"):
+    for page in pages:
+        # The keyed wrapper marks the current page for styling.
+        here = page.url_path == navigation.url_path
+        name = "here" if here else page.url_path or "home"
+        with st.container(key=f"dock_{name}", width="content"):
+            st.page_link(page)
 navigation.run()

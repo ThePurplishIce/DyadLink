@@ -4,6 +4,7 @@ import base64
 import contextvars
 from datetime import date
 from html import escape
+from pathlib import Path
 import queue
 import threading
 import time
@@ -19,6 +20,7 @@ from modules.audio_features import analyze_wav
 from modules.browser_history import current_token, sync_browser_history
 from modules import emotion_assessment
 from modules.emotion_feed import render_emotion_feed
+from modules import personal_change
 from modules import preferences
 from modules.preferences_ui import render_preferences_panel
 from modules.consent import CONSENT_SESSION_KEY
@@ -148,6 +150,7 @@ def _initialize_state() -> None:
         "emotion_epoch",
         "demo_epoch",
         "share_epoch",
+        "personal_change_epoch",
     ):
         st.session_state.setdefault(epoch_key, uuid.uuid4().hex)
     initialize_observation_state()
@@ -172,8 +175,16 @@ def _reset_conversation() -> None:
         # A conversation reset discards its derived preferences/emotion with
         # it; these are never allowed to outlive the evidence they came from.
         session_store.clear_companion_data(token)
-    for epoch_key in ("profile_epoch", "emotion_epoch", "demo_epoch", "share_epoch"):
+    for epoch_key in (
+        "profile_epoch",
+        "emotion_epoch",
+        "demo_epoch",
+        "share_epoch",
+        "personal_change_epoch",
+    ):
         st.session_state[epoch_key] = uuid.uuid4().hex
+    st.session_state.pop("personal_change_notice", None)
+    st.session_state.pop("personal_change_feedback", None)
     st.session_state.pop("companion_active_turn_ids", None)
     st.session_state.pop("pending_reply", None)
     reset_observation_state()
@@ -365,23 +376,26 @@ def _begin_companion_turn(
     text: str,
     turn_id: str,
     audio_bytes: bytes | None = None,
+    voice_features: dict | None = None,
+    visual_features: dict | None = None,
     *,
     api_key: str | None = None,
     live: bool = False,
-) -> dict:
+) -> tuple[dict, dict | None]:
     """Plan this reply and queue allowed background work for one accepted turn.
 
     Only called after the input passed every safety/scope gate and was really
-    appended to the conversation.  Returns the personalisation plan for the
-    reply request (empty dict = no personalisation block).
+    appended to the conversation. Returns the personalisation plan and an
+    optional, transient personal-change cue for the reply request.
     """
     token = current_token()
     if not token:
-        return {}
+        return {}, None
     try:
         settings = session_store.get_settings(token)
         now = time.time()
         plan: dict = {}
+        change_cue = None
         if settings.get("profile_enabled"):
             def _plan_and_mark(record: dict) -> dict:
                 built = preferences.build_plan(record, user_text=text, now=now)
@@ -425,10 +439,19 @@ def _begin_companion_turn(
                 )
             except Exception:
                 pass
-        return plan
+        if settings.get("personal_change_enabled") and live:
+            try:
+                change_cue = personal_change.evaluate_turn(
+                    token,
+                    voice_features,
+                    visual_features,
+                )
+            except Exception:
+                change_cue = None
+        return plan, change_cue
     except Exception:
-        # Personalisation must never block or break a reply.
-        return {}
+        # Optional companion cues must never block or break a reply.
+        return {}, None
 
 
 def _drain_companion_results() -> bool:
@@ -568,10 +591,15 @@ def _append_user_message(
     defer_reply: bool = True,
     voice: bool = False,
     audio_bytes: bytes | None = None,
-) -> None:
+    voice_features: dict | None = None,
+    visual_features: dict | None = None,
+    turn_id: str | None = None,
+) -> dict | None:
     clean_content = content.strip()
     if not clean_content:
         return
+    st.session_state.pop("personal_change_notice", None)
+    st.session_state.pop("personal_change_feedback", None)
     st.session_state["session_had_input"] = True
 
     if detects_crisis(clean_content):
@@ -663,7 +691,7 @@ def _append_user_message(
         )
         return
 
-    turn_id = uuid.uuid4().hex[:12]
+    turn_id = turn_id or uuid.uuid4().hex[:12]
     st.session_state["chat_messages"].append(
         {"role": "user", "content": clean_content, "mid": turn_id}
     )
@@ -671,14 +699,21 @@ def _append_user_message(
     user_turns = st.session_state["user_turns"]
     # Only accepted own turns reach this point, so guard-blocked crisis /
     # emergency / out-of-scope inputs never enter preference or emotion data.
-    plan = _begin_companion_turn(
+    plan, change_cue = _begin_companion_turn(
         clean_content,
         turn_id,
         audio_bytes=audio_bytes,
+        voice_features=voice_features,
+        visual_features=visual_features,
         api_key=api_key,
         live=bool(live_enabled and api_key),
     )
+    if change_cue:
+        st.session_state["personal_change_notice"] = change_cue
     plan_for_reply = None if preferences.plan_is_empty(plan) else plan
+    observation_context = (
+        change_cue.get("reply_context") if isinstance(change_cue, dict) else None
+    )
     _queue_observation(clean_content)
     _attach_text_metrics(clean_content)
 
@@ -700,6 +735,10 @@ def _append_user_message(
             # personalisation immediately, even if it is switched back on
             # before this deferred reply finishes.
             "profile_epoch": st.session_state.get("profile_epoch", ""),
+            "observation_context": observation_context,
+            "personal_change_epoch": st.session_state.get(
+                "personal_change_epoch", ""
+            ),
         }
         st.session_state["chat_completed"] = False
         return
@@ -725,6 +764,7 @@ def _append_user_message(
             meta=meta,
             voice=True,
             personalization_plan=plan_for_reply,
+            observation_context=observation_context,
         )
         tts_voice = get_tts_voice(get_speech_language())
         turn_key = f"vt-{time.time_ns()}"
@@ -752,6 +792,7 @@ def _append_user_message(
                 empathy=empathy_active,
                 voice=voice,
                 personalization_plan=plan_for_reply,
+                observation_context=observation_context,
             )
             reply = result.content
             mode = "deepseek"
@@ -828,6 +869,13 @@ def _complete_pending_reply(
         plan_for_reply = None
     elif pending.get("profile_epoch") != st.session_state.get("profile_epoch"):
         plan_for_reply = None
+    change_settings = session_store.get_settings(current_token())
+    observation_context = personal_change.reply_context_if_current(
+        pending.get("observation_context"),
+        enabled=bool(change_settings.get("personal_change_enabled")),
+        captured_epoch=pending.get("personal_change_epoch"),
+        current_epoch=st.session_state.get("personal_change_epoch"),
+    )
 
     def _accumulate(stream):
         for piece in stream:
@@ -836,7 +884,7 @@ def _complete_pending_reply(
 
     mode = "deepseek"
     with container:
-        with st.chat_message("assistant"):
+        with st.chat_message("assistant", avatar=_COMPANION_AVATAR):
             try:
                 stream = generate_reply_stream(
                     api_key,
@@ -846,6 +894,7 @@ def _complete_pending_reply(
                     empathy=pending["empathy"],
                     meta=meta,
                     personalization_plan=plan_for_reply,
+                    observation_context=observation_context,
                 )
                 st.write_stream(_accumulate(stream))
             except DeepSeekBudgetExceeded:
@@ -1070,67 +1119,59 @@ def _maybe_greet(api_key: str | None, live_enabled: bool) -> None:
     )
 
 
-def _render_status_chips() -> None:
-    st.markdown(
-        '<div class="sx-status">'
-        f'<span class="sx-chip"><span class="sx-dot"></span><b>{escape(tr("sx_chip_device"))}</b></span>'
-        f'<span class="sx-chip"><span class="sx-dot cy"></span>{escape(tr("sx_chip_face"))}</span>'
-        f'<span class="sx-chip"><span class="sx-dot vi"></span>{escape(tr("sx_chip_voice"))}</span>'
-        f'<span class="sx-chip">{escape(tr("sx_chip_numbers"))}</span>'
-        "</div>",
-        unsafe_allow_html=True,
-    )
+_COMPANION_AVATAR = str(
+    Path(__file__).resolve().parents[1] / "static" / "ui" / "xiaoban-face.webp"
+)
 
 
-def _render_sense_hero(live_enabled: bool) -> tuple[bool, bool]:
-    """Empty-state hero. Returns (video_clicked, voice_clicked)."""
-    st.markdown(
-        '<div class="sx-hero"><div>'
-        f'<div class="sx-eyebrow"><span class="sx-dot"></span>{escape(tr("sx_eyebrow"))}</div>'
-        f'<h1 class="sx-hero-title">{tr("sx_title")}</h1>'
-        f'<p class="sx-hero-copy">{escape(tr("sx_copy"))}</p>'
-        '</div><div class="sx-hero-viz" role="img" aria-hidden="true"></div></div>',
-        unsafe_allow_html=True,
-    )
+def _render_yard(api_key: str | None, live_enabled: bool) -> tuple[bool, bool]:
+    """Empty-state home: the companion in the yard and two big call buttons.
+
+    Returns (video_clicked, voice_clicked).
+    """
     sensor_ok = bool(st.session_state.get("sensor_consent", False))
-    with st.container(key="hero_actions"):
-        video_col, voice_col, _ = st.columns([1, 1, 1.4], gap="small")
-        with video_col:
-            video = st.button(
-                f":material/videocam: {tr('sx_cta_video')}",
-                key="hero_video_cta",
-                type="primary",
-                disabled=not sensor_ok,
-                help=None if sensor_ok else tr("call_needs_sensor_consent"),
-                width="stretch",
+    with st.container(key="yard"):
+        friend, talk = st.columns([1, 1.5], gap="medium", vertical_alignment="center")
+        friend.markdown(
+            '<img class="bz-friend" src="app/static/ui/xiaoban.webp" alt="">',
+            unsafe_allow_html=True,
+        )
+        with talk:
+            st.markdown(
+                f'<div class="bz-bubble"><h1>{escape(tr("hero_hello"))}</h1>'
+                f'<p>{escape(tr("hero_invite"))}</p></div>',
+                unsafe_allow_html=True,
             )
-        with voice_col:
-            voice = st.button(
-                f":material/graphic_eq: {tr('sx_cta_voice')}",
-                key="hero_voice_cta",
-                disabled=(not live_enabled) or not sensor_ok,
-                help=(
-                    tr("call_needs_sensor_consent") if not sensor_ok
-                    else (None if live_enabled else tr("call_needs_key"))
-                ),
-                width="stretch",
+            with st.container(key="hero_actions"):
+                voice_col, video_col = st.columns(2, gap="small")
+                with voice_col:
+                    voice = st.button(
+                        f":material/call: {tr('sx_cta_voice')}",
+                        key="hero_voice_cta",
+                        disabled=(not live_enabled) or not sensor_ok,
+                        help=(
+                            tr("call_needs_sensor_consent") if not sensor_ok
+                            else (None if live_enabled else tr("call_needs_key"))
+                        ),
+                        width="stretch",
+                    )
+                with video_col:
+                    video = st.button(
+                        f":material/videocam: {tr('sx_cta_video')}",
+                        key="hero_video_cta",
+                        disabled=not sensor_ok,
+                        help=None if sensor_ok else tr("call_needs_sensor_consent"),
+                        width="stretch",
+                    )
+                if not sensor_ok:
+                    # Tooltips are invisible on touch devices — the reason must be
+                    # plain text next to the dead buttons, not hidden behind hover.
+                    st.caption(tr("call_needs_sensor_consent"))
+            _render_topic_card(api_key, live_enabled)
+            st.markdown(
+                f'<p class="bz-note">{escape(tr("sx_copy"))}</p>',
+                unsafe_allow_html=True,
             )
-        if not sensor_ok:
-            # Tooltips are invisible on touch devices — the reason must be
-            # plain text next to the dead buttons, not hidden behind hover.
-            st.caption(tr("call_needs_sensor_consent"))
-    cards = "".join(
-        f'<div class="sx-card"><div class="sx-card-img sx-ci{i}"></div>'
-        f'<div class="sx-card-body"><div class="sx-card-k">0{i}</div>'
-        f'<div class="sx-card-t">{escape(tr(f"sx_c{i}_t"))}</div>'
-        f'<div class="sx-card-d">{escape(tr(f"sx_c{i}_d"))}</div></div></div>'
-        for i in range(1, 6)
-    )
-    st.markdown(
-        f'<div class="sx-section">{escape(tr("sx_how"))}</div>'
-        f'<div class="sx-cards">{cards}</div>',
-        unsafe_allow_html=True,
-    )
     return video, voice
 
 
@@ -1142,11 +1183,8 @@ def _render_topic_card(api_key: str | None, live_enabled: bool) -> None:
     if not isinstance(topics, list) or not topics:
         return
     index = date.today().toordinal() % len(topics)
-    st.markdown(
-        f'<div class="sx-section">{escape(tr("home_title"))}</div>',
-        unsafe_allow_html=True,
-    )
     with st.container(border=True, key="topic_card"):
+        st.markdown(f"#### {tr('home_title')}")
         st.markdown(f"**{escape(topics[index])}**")
         if st.button(
             tr("topic_start"),
@@ -1216,7 +1254,10 @@ def _render_conversation(api_key: str | None, live_enabled: bool) -> None:
 
     highlight_quote = st.session_state.get("highlight_quote") or ""
     for message_index, message in enumerate(messages):
-        with st.chat_message(message["role"]):
+        with st.chat_message(
+            message["role"],
+            avatar=_COMPANION_AVATAR if message["role"] == "assistant" else None,
+        ):
             if message["role"] == "assistant" and message.get("mode") == "crisis":
                 st.markdown(
                     f'<div class="crisis-card">{escape(message["content"])}</div>',
@@ -1310,11 +1351,23 @@ _VOCAL_BASELINE_KEYS = (
     "f0_sd_st",
     "silence_ratio",
 )
+_VOCAL_STORED_KEYS = (
+    "duration_s",
+    "voiced_ratio",
+    "silence_ratio",
+    "pause_count",
+    "pause_per_min",
+    "mean_pause_s",
+    "f0_sd_st",
+)
 
 
 def _attach_speech_metric(
     transcript: str,
     speech_ms: int | float | None,
+    *,
+    turn_id: str | None = None,
+    voice_features: dict | None = None,
 ) -> None:
     if not isinstance(speech_ms, (int, float)) or speech_ms <= 0:
         return
@@ -1322,23 +1375,38 @@ def _attach_speech_metric(
     if not chars:
         return
     cpm = round(chars / (speech_ms / 60000.0), 1)
+    target = None
     for message in reversed(st.session_state["chat_messages"]):
-        if message.get("role") == "user" and not message.get("scope_blocked"):
-            message["speech_cpm"] = cpm
-            message["speech_ms"] = round(speech_ms)
-            vocal = st.session_state.pop("pending_vocal", None)
-            if isinstance(vocal, dict):
-                message["vocal"] = vocal
-                token = current_token()
-                if token:
-                    features = {
-                        key: vocal[key]
-                        for key in _VOCAL_BASELINE_KEYS
-                        if isinstance(vocal.get(key), (int, float))
-                    }
-                    if features:
-                        baseline.record_sample(token, features)
-            return
+        if (
+            message.get("role") == "user"
+            and not message.get("scope_blocked")
+            and (turn_id is None or message.get("mid") == turn_id)
+        ):
+            target = message
+            break
+    if target is None:
+        return
+    target["speech_cpm"] = cpm
+    target["speech_ms"] = round(speech_ms)
+    if isinstance(voice_features, dict):
+        target["vocal"] = {
+            key: voice_features[key]
+            for key in _VOCAL_STORED_KEYS
+            if isinstance(voice_features.get(key), (int, float))
+            and not isinstance(voice_features.get(key), bool)
+        }
+    token = current_token()
+    if not token:
+        return
+    features = {
+        key: voice_features[key]
+        for key in _VOCAL_BASELINE_KEYS
+        if isinstance(voice_features, dict)
+        and isinstance(voice_features.get(key), (int, float))
+        and not isinstance(voice_features.get(key), bool)
+    }
+    if features:
+        baseline.record_sample(token, features)
 
 
 def _close_vision_frame(*_args: object, **_kwargs: object) -> None:
@@ -1403,6 +1471,9 @@ _VOCAL_FEATURE_KEYS = {
     "pause_per_min": (0.0, 600.0),
     "mean_pause_s": (0.0, 60.0),
     "f0_sd_st": (0.0, 24.0),
+    "clipping_ratio": (0.0, 1.0),
+    "periodicity_ratio": (0.0, 1.0),
+    "spectral_flatness": (0.0, 1.0),
 }
 
 
@@ -1565,21 +1636,24 @@ def _handle_call_utterance(
             return
 
     st.session_state["asr_duration_ms"] += transcription.duration_ms
-    st.session_state["pending_speech_ms"] = transcription.duration_ms
     client_vocal = _valid_client_vocal(utterance.get("vocal"))
-    if client_vocal:
-        # Computed on-device from the same samples — same numbers, less
-        # server work, and the architectural direction is that the audio
-        # itself eventually never needs to leave the device.
-        st.session_state["pending_vocal"] = client_vocal
-    else:
-        vocal_source = audio_bytes or (spec_entry or {}).get("audio") or b""
+    voice_features = client_vocal
+    vocal_source = audio_bytes or (spec_entry or {}).get("audio") or b""
+    if not client_vocal:
+        # Fall back to the already-consented server clip when browser
+        # features are missing or invalid; this is transient analysis only.
         try:
-            st.session_state["pending_vocal"] = analyze_wav(vocal_source) if vocal_source else None
-            if not st.session_state["pending_vocal"]:
-                st.session_state.pop("pending_vocal", None)
+            voice_features = analyze_wav(vocal_source) if vocal_source else None
         except Exception:
-            st.session_state.pop("pending_vocal", None)
+            voice_features = None
+
+    token = current_token()
+    settings = session_store.get_settings(token)
+    visual_features = (
+        personal_change.sanitize_visual_turn(utterance.get("visual"))
+        if settings.get("personal_change_enabled")
+        else {}
+    )
 
     # Live voice turns generate asynchronously: guards and the user-message
     # bookkeeping run synchronously inside _append_user_message, then the
@@ -1589,6 +1663,7 @@ def _handle_call_utterance(
     turn_audio = b""
     if local_text is None:
         turn_audio = audio_bytes or (spec_entry or {}).get("audio") or b""
+    turn_id = uuid.uuid4().hex[:12]
     voice_turn_result = _append_user_message(
         transcription.text,
         api_key,
@@ -1596,8 +1671,16 @@ def _handle_call_utterance(
         defer_reply=False,
         voice=True,
         audio_bytes=turn_audio or None,
+        voice_features=voice_features,
+        visual_features=visual_features,
+        turn_id=turn_id,
     )
-    _attach_speech_metric(transcription.text, transcription.duration_ms)
+    _attach_speech_metric(
+        transcription.text,
+        transcription.duration_ms,
+        turn_id=turn_id,
+        voice_features=voice_features,
+    )
 
     if voice_turn_result and voice_turn_result.get("async"):
         st.session_state["_active_voice_turn"] = {
@@ -1764,12 +1847,16 @@ def _vision_dialog_body() -> None:
     live_enabled = bool(
         api_key and st.session_state.get(CONSENT_SESSION_KEY, False)
     )
+    personal_change_enabled = bool(
+        session_store.get_settings(current_token()).get("personal_change_enabled")
+    )
     res = mount_vision_observer(
         autostart=False,  # explicit user action starts camera/mic (informed consent)
         key="vision_dialog_voice" if voice_only else "vision_dialog_capture",
         mode="call",
         video=not voice_only,
         call_reply=st.session_state.get("call_reply"),
+        personal_change_enabled=personal_change_enabled,
     )
     capture = record_result(res)
     if capture is not None:
@@ -1805,7 +1892,6 @@ def main() -> None:
     live_enabled = bool(api_key and consent)
     _maybe_greet(api_key, live_enabled)
     render_brand(tr("home_brand"))
-    _render_status_chips()
     hero_video = hero_voice = False
     if st.session_state["chat_messages"]:
         st.markdown(
@@ -1813,7 +1899,7 @@ def main() -> None:
             unsafe_allow_html=True,
         )
     else:
-        hero_video, hero_voice = _render_sense_hero(live_enabled)
+        hero_video, hero_voice = _render_yard(api_key, live_enabled)
     components.html(
         """
         <script>
@@ -1841,17 +1927,35 @@ def main() -> None:
           if (win.__dyadIntroDone === undefined) {
             win.__dyadIntroDone = true;
             win.__dyadCount = COUNT;
-            function toTop() {
-              win.scrollTo(0, 0);
-              ['[data-testid="stAppScrollToBottomContainer"]', '[data-testid="stMain"]', 'section.main', '[data-testid="stAppViewContainer"]'].forEach(function (q) {
-                var el = doc.querySelector(q);
-                if (el) el.scrollTop = 0;
+            // Built in the parent page so its timer survives this helper
+            // iframe being replaced by the next rerun.
+            new win.Function(`
+              // Keep the empty home at the top while it settles; a real tap,
+              // scroll or key press hands control back to the visitor.
+              var touched = false;
+              ['pointerdown', 'wheel', 'touchstart', 'keydown'].forEach(function (name) {
+                window.addEventListener(name, function (event) {
+                  if (event.isTrusted) touched = true;
+                }, true);
               });
-            }
-            toTop();
-            if (COUNT === 0) {
-              [200, 600, 1200, 2200].forEach(function (ms) { setTimeout(toTop, ms); });
-            }
+              function toTop() {
+                var el = document.querySelector('.stMain');
+                if (!el) return;
+                // Streamlit sticks to the bottom until it sees an upward gesture.
+                el.dispatchEvent(new WheelEvent('wheel', {deltaY: -100, bubbles: true}));
+                el.scrollTop = 0;
+              }
+              toTop();
+              var tries = 0;
+              var timer = setInterval(function () {
+                tries += 1;
+                if (touched || tries > 24 || document.querySelector('[data-testid="stChatMessage"]')) {
+                  clearInterval(timer);
+                } else {
+                  toTop();
+                }
+              }, 250);
+            `)();
             if (COUNT > 0) {
               setTimeout(function () { go(true); }, 900);
               setTimeout(function () { retryGo(5, 400); }, 2000);
@@ -1877,7 +1981,8 @@ def main() -> None:
         st.warning(st.session_state.pop("input_error"))
     if st.session_state.get("empathy_turns_left", 0) > 0:
         st.markdown(
-            "<style>.stApp { background: #fdf7ee !important; }</style>",
+            "<style>.stApp { background-image: linear-gradient(rgba(255, 214, 150, 0.45), "
+            'rgba(255, 214, 150, 0.45)), url("app/static/ui/yard.svg") !important; }</style>',
             unsafe_allow_html=True,
         )
     if st.session_state.get("crisis_flagged"):
@@ -1886,9 +1991,9 @@ def main() -> None:
             unsafe_allow_html=True,
         )
 
-    render_preferences_panel()
+    with st.sidebar:
+        render_preferences_panel()
     conversation = st.container()
-    _render_topic_card(api_key, live_enabled)
     with conversation:
         _render_conversation(api_key, live_enabled)
 
@@ -2028,7 +2133,6 @@ def main() -> None:
                     transcription = None
                 if transcription and transcription.text.strip():
                     st.session_state["asr_duration_ms"] += transcription.duration_ms
-                    st.session_state["pending_speech_ms"] = transcription.duration_ms
                     try:
                         st.session_state["pending_vocal"] = analyze_wav(audio_bytes)
                     except Exception:
@@ -2052,10 +2156,22 @@ def main() -> None:
                         # server-transcribed clip only.  Browser-local ASR
                         # takes the other branch above and never sets
                         # audio_bytes here, so it stays text-only.
+                        voice_features = st.session_state.pop("pending_vocal", None)
+                        turn_id = uuid.uuid4().hex[:12]
                         _append_user_message(
-                            heard, api_key, live_enabled, audio_bytes=audio_bytes
+                            heard,
+                            api_key,
+                            live_enabled,
+                            audio_bytes=audio_bytes,
+                            voice_features=voice_features,
+                            turn_id=turn_id,
                         )
-                        _attach_speech_metric(heard, transcription.duration_ms)
+                        _attach_speech_metric(
+                            heard,
+                            transcription.duration_ms,
+                            turn_id=turn_id,
+                            voice_features=voice_features,
+                        )
                     st.rerun()
     elif typed_text and typed_text.strip():
         pii_kinds = detect_pii(typed_text)

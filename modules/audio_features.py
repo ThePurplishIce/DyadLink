@@ -91,6 +91,7 @@ def analyze_wav(wav_bytes: bytes) -> dict[str, float] | None:
     x = x[: int(_MAX_ANALYZE_SECONDS * rate)]
     if x.size < rate // 2:
         return None
+    clipping_ratio = float(np.mean(np.abs(x) >= 0.999))
 
     rms = _frame_rms(x, rate)
     noise = float(np.percentile(rms, 20))
@@ -134,6 +135,7 @@ def analyze_wav(wav_bytes: bytes) -> dict[str, float] | None:
             float(np.mean(pause_lengths)) if pause_lengths else 0.0, 2
         ),
         "f0_sd_st": round(f0_sd_st, 2),
+        "clipping_ratio": round(clipping_ratio, 5),
     }
 
 

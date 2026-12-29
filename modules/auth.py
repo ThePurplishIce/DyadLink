@@ -1,10 +1,10 @@
 """Optional local accounts and token binding.
 
-The app remains usable without an account. Accounts exist for one purpose:
-when a visitor signs in, the anonymous ``?c=`` session token is bound to
-that account and merged into the account's canonical token, so their
-conversation history, observation notes, captures, baselines and settings
-can be restored on another device.
+The app remains usable without an account. Signing in binds the anonymous
+``?c=`` session token to the account so its records can be restored. Owners
+may separately issue a short-lived, one-use family invitation; it grants
+read-only access only to a coarse seven-day self-report summary, never to
+chat or raw media.
 
 Security notes:
 
@@ -50,6 +50,7 @@ _PBKDF2_ITERATIONS = 260_000
 _MIN_PASSWORD_CHARS = 8
 _LOGIN_WINDOW_SECONDS = 5 * 60.0
 _MAX_LOGIN_ATTEMPTS = 5
+_FAMILY_INVITE_TTL_SECONDS = 15 * 60.0
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -70,6 +71,19 @@ CREATE TABLE IF NOT EXISTS login_attempts (
     username_key TEXT PRIMARY KEY,
     window_started_at REAL NOT NULL,
     attempts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS family_invites (
+    code_hash TEXT PRIMARY KEY,
+    owner_username_key TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS family_shares (
+    owner_username_key TEXT NOT NULL,
+    viewer_username_key TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    revoked_at REAL,
+    PRIMARY KEY (owner_username_key, viewer_username_key)
 );
 """
 
@@ -389,6 +403,257 @@ def sync_auth_token() -> dict | None:
 
 def current_account() -> dict | None:
     return account_for_token(current_token())
+
+
+def create_family_invite(owner_username_key: str) -> str | None:
+    """Create a one-use, short-lived invite for a weekly self-report summary."""
+    owner_key = normalize_username(owner_username_key)
+    owner = get_account(owner_key)
+    owner_token = owner.get("primary_token") if owner else None
+    if not owner_key or not owner_token:
+        return None
+    settings = session_store.get_settings(owner_token)
+    if not (
+        settings.get("family_account_share_enabled") is True
+        and settings.get("wellbeing_checkin_enabled") is True
+    ):
+        return None
+
+    code = secrets.token_urlsafe(24)
+    code_hash = hashlib.sha256(code.encode("utf-8")).hexdigest()
+    now = time.time()
+    conn = _connect()
+    try:
+        with conn:
+            conn.execute(
+                "DELETE FROM family_invites WHERE expires_at <= ?",
+                (now,),
+            )
+            conn.execute(
+                "INSERT INTO family_invites "
+                "(code_hash, owner_username_key, created_at, expires_at) "
+                "VALUES (?, ?, ?, ?)",
+                (
+                    code_hash,
+                    owner_key,
+                    now,
+                    now + _FAMILY_INVITE_TTL_SECONDS,
+                ),
+            )
+    finally:
+        conn.close()
+    return code
+
+
+def redeem_family_invite(
+    viewer_username_key: str, code: str
+) -> dict | None:
+    """Redeem a one-use invite without exposing the owner's record token."""
+    viewer_key = normalize_username(viewer_username_key)
+    candidate = (code or "").strip()
+    if not viewer_key or not candidate or len(candidate) > 128:
+        return None
+    code_hash = hashlib.sha256(candidate.encode("utf-8")).hexdigest()
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT u.username_key, u.display_name, u.primary_token, i.expires_at "
+            "FROM family_invites i JOIN users u "
+            "ON u.username_key = i.owner_username_key "
+            "WHERE i.code_hash = ?",
+            (code_hash,),
+        ).fetchone()
+        if not row or float(row[3]) <= time.time() or row[0] == viewer_key:
+            conn.rollback()
+            return None
+        viewer = conn.execute(
+            "SELECT 1 FROM users WHERE username_key = ?",
+            (viewer_key,),
+        ).fetchone()
+        if not viewer or not row[2]:
+            conn.rollback()
+            return None
+        settings = session_store.get_settings(row[2])
+        if not (
+            settings.get("family_account_share_enabled") is True
+            and settings.get("wellbeing_checkin_enabled") is True
+        ):
+            conn.execute(
+                "DELETE FROM family_invites WHERE code_hash = ?",
+                (code_hash,),
+            )
+            conn.commit()
+            return None
+        now = time.time()
+        conn.execute(
+            "INSERT INTO family_shares "
+            "(owner_username_key, viewer_username_key, created_at, revoked_at) "
+            "VALUES (?, ?, ?, NULL) "
+            "ON CONFLICT(owner_username_key, viewer_username_key) DO UPDATE SET "
+            "created_at = excluded.created_at, revoked_at = NULL",
+            (row[0], viewer_key, now),
+        )
+        conn.execute(
+            "DELETE FROM family_invites WHERE code_hash = ?",
+            (code_hash,),
+        )
+        conn.commit()
+        return {
+            "username_key": row[0],
+            "display_name": row[1],
+        }
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def family_share_viewers(owner_username_key: str) -> list[dict]:
+    owner_key = normalize_username(owner_username_key)
+    if not owner_key:
+        return []
+    owner = get_account(owner_key)
+    if not owner or not owner.get("primary_token"):
+        return []
+    owner_settings = session_store.get_settings(owner["primary_token"])
+    if not (
+        owner_settings.get("family_account_share_enabled") is True
+        and owner_settings.get("wellbeing_checkin_enabled") is True
+    ):
+        revoke_all_family_shares(owner_key)
+        return []
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            "SELECT u.username_key, u.display_name, s.created_at "
+            "FROM family_shares s JOIN users u "
+            "ON u.username_key = s.viewer_username_key "
+            "WHERE s.owner_username_key = ? AND s.revoked_at IS NULL "
+            "ORDER BY s.created_at DESC",
+            (owner_key,),
+        ).fetchall()
+        return [
+            {
+                "username_key": row[0],
+                "display_name": row[1],
+                "created_at": row[2],
+            }
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+def family_shared_owners(viewer_username_key: str) -> list[dict]:
+    viewer_key = normalize_username(viewer_username_key)
+    if not viewer_key:
+        return []
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            "SELECT u.username_key, u.display_name, u.primary_token, s.created_at "
+            "FROM family_shares s JOIN users u "
+            "ON u.username_key = s.owner_username_key "
+            "WHERE s.viewer_username_key = ? AND s.revoked_at IS NULL "
+            "ORDER BY s.created_at DESC",
+            (viewer_key,),
+        ).fetchall()
+    finally:
+        conn.close()
+    result = []
+    for row in rows:
+        settings = session_store.get_settings(row[2] or "")
+        if (
+            settings.get("family_account_share_enabled") is True
+            and settings.get("wellbeing_checkin_enabled") is True
+        ):
+            result.append(
+                {
+                    "username_key": row[0],
+                    "display_name": row[1],
+                    "created_at": row[3],
+                }
+            )
+    return result
+
+
+def shared_family_summary(
+    viewer_username_key: str, owner_username_key: str
+) -> dict | None:
+    viewer_key = normalize_username(viewer_username_key)
+    owner_key = normalize_username(owner_username_key)
+    if not viewer_key or not owner_key:
+        return None
+    conn = _connect()
+    try:
+        row = conn.execute(
+            "SELECT u.display_name, u.primary_token "
+            "FROM family_shares s JOIN users u "
+            "ON u.username_key = s.owner_username_key "
+            "WHERE s.owner_username_key = ? "
+            "AND s.viewer_username_key = ? AND s.revoked_at IS NULL",
+            (owner_key, viewer_key),
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row or not row[1]:
+        return None
+    settings = session_store.get_settings(row[1])
+    if not (
+        settings.get("family_account_share_enabled") is True
+        and settings.get("wellbeing_checkin_enabled") is True
+    ):
+        return None
+    from modules import wellbeing
+
+    checkins = session_store.get_extra(row[1], wellbeing.STORAGE_KEY)
+    summary = wellbeing.weekly_summary(
+        checkins if isinstance(checkins, list) else []
+    )
+    return {
+        "display_name": row[0],
+        "summary": summary,
+    }
+
+
+def revoke_family_share(owner_username_key: str, viewer_username_key: str) -> None:
+    owner_key = normalize_username(owner_username_key)
+    viewer_key = normalize_username(viewer_username_key)
+    if not owner_key or not viewer_key:
+        return
+    conn = _connect()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE family_shares SET revoked_at = ? "
+                "WHERE owner_username_key = ? AND viewer_username_key = ? "
+                "AND revoked_at IS NULL",
+                (time.time(), owner_key, viewer_key),
+            )
+    finally:
+        conn.close()
+
+
+def revoke_all_family_shares(owner_username_key: str) -> None:
+    owner_key = normalize_username(owner_username_key)
+    if not owner_key:
+        return
+    conn = _connect()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE family_shares SET revoked_at = ? "
+                "WHERE owner_username_key = ? AND revoked_at IS NULL",
+                (time.time(), owner_key),
+            )
+            conn.execute(
+                "DELETE FROM family_invites WHERE owner_username_key = ?",
+                (owner_key,),
+            )
+    finally:
+        conn.close()
 
 
 def logout_to_fresh_token() -> None:

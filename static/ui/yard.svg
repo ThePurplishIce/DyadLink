@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMax slice">
+<rect width="1600" height="1000" fill="#a7dcec"/>
+<rect y="330" width="1600" height="300" fill="#c9ebee"/>
+<circle cx="1010" cy="190" r="62" fill="#ffd968"/>
+<g fill="#fffdf3">
+<path d="M180 210a44 44 0 0 1 80-26 56 56 0 0 1 104 12 36 36 0 0 1 6 72H196a30 30 0 0 1-16-58z"/>
+<path d="M690 130a34 34 0 0 1 62-20 44 44 0 0 1 82 10 28 28 0 0 1 4 56H702a24 24 0 0 1-12-46z"/>
+<path d="M1300 250a40 40 0 0 1 74-24 52 52 0 0 1 96 12 33 33 0 0 1 6 66h-162a28 28 0 0 1-14-54z"/>
+</g>
+<path d="M0 560C200 430 420 470 640 540S1120 420 1600 530V1000H0z" fill="#9fd08a"/>
+<path d="M0 640C300 540 560 600 820 620S1300 540 1600 610V1000H0z" fill="#83bf62"/>
+<g>
+<rect x="110" y="470" width="230" height="180" fill="#fff1cf"/>
+<path d="M78 482 225 352l147 130z" fill="#d9683f"/>
+<path d="M78 482h294v20H78z" fill="#b14f2c"/>
+<rect x="280" y="370" width="34" height="62" fill="#b14f2c"/>
+<path d="M196 650v-86a32 32 0 0 1 64 0v86z" fill="#7a4a2a"/>
+<circle cx="248" cy="608" r="5" fill="#ffc247"/>
+<rect x="134" y="532" width="42" height="42" rx="5" fill="#8fd0e0" stroke="#7a4a2a" stroke-width="7"/>
+<rect x="280" y="532" width="42" height="42" rx="5" fill="#8fd0e0" stroke="#7a4a2a" stroke-width="7"/>
+</g>
+<g>
+<rect x="1396" y="500" width="34" height="150" fill="#7a4a2a"/>
+<circle cx="1412" cy="420" r="104" fill="#4f9a3d"/><circle cx="1336" cy="474" r="66" fill="#4f9a3d"/><circle cx="1486" cy="474" r="70" fill="#4f9a3d"/>
+<g fill="#ee6a45"><circle cx="1370" cy="410" r="14"/><circle cx="1450" cy="384" r="14"/><circle cx="1482" cy="470" r="14"/><circle cx="1404" cy="476" r="14"/></g>
+</g>
+<path d="M0 700C420 620 700 660 960 690S1400 650 1600 680V1000H0z" fill="#6bb04c"/>
+<path d="M210 650c30 60 180 90 240 150s60 130 40 200h330c0-90-90-170-220-230S310 700 246 650z" fill="#f0d79c"/>
+<g fill="#fff6dc" stroke="#d8b87a" stroke-width="4">
+<path d="M880 694h720v18H880zM880 742h720v18H880z"/>
+<path d="M900 790V672l17-18 17 18v118zM1010 790V672l17-18 17 18v118zM1120 790V672l17-18 17 18v118zM1230 790V672l17-18 17 18v118zM1340 790V672l17-18 17 18v118zM1450 790V672l17-18 17 18v118zM1560 790V672l17-18 17 18v118z"/>
+</g>
+<path d="M0 860C500 800 1100 850 1600 810V1000H0z" fill="#569a3b" opacity=".55"/>
+<g id="f"><g fill="#fff"><circle cx="120" cy="830" r="9"/><circle cx="136" cy="830" r="9"/><circle cx="128" cy="820" r="9"/><circle cx="128" cy="840" r="9"/></g><circle cx="128" cy="830" r="6" fill="#ffc247"/></g>
+<use href="#f" x="1020" y="60"/><use href="#f" x="760" y="-10"/><use href="#f" x="1310" y="40"/><use href="#f" x="60" y="80"/>
+<g id="r"><g fill="#f58c5a"><circle cx="290" cy="880" r="9"/><circle cx="306" cy="880" r="9"/><circle cx="298" cy="870" r="9"/><circle cx="298" cy="890" r="9"/></g><circle cx="298" cy="880" r="6" fill="#fff1cf"/></g>
+<use href="#r" x="640" y="-20"/><use href="#r" x="960" y="50"/><use href="#r" x="-230" y="-110"/>
+</svg>

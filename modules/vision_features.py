@@ -30,6 +30,8 @@ _BOUNDS: dict[str, tuple[float, float]] = {
     "pause_per_min": (0.0, 120.0),
     "mean_pause_s": (0.0, 30.0),
     "face_ratio": (0.0, 1.0),
+    "pose_ratio": (0.0, 1.0),
+    "lighting_ratio": (0.0, 1.0),
     "silent_coverage": (0.0, 1.0),
     "duration_s": (0.0, 180.0),
     "pause_count": (0.0, 1000.0),
@@ -57,6 +59,30 @@ _BOUNDS: dict[str, tuple[float, float]] = {
 
 # Keys copied verbatim into the stored capture record (non-feature meta).
 _META_KEYS = ("capture_id", "captured_at", "version", "frames", "has_audio", "error")
+FACE_BASELINE_KEYS = frozenset(
+    {
+        "jaw_range",
+        "visual_syllable_rate",
+        "blink_rate",
+        "head_pitch_sd",
+        "head_yaw_sd",
+        "head_roll_sd",
+        "av_synchrony",
+        "articulating_silence_ratio",
+        "frozen_silence_ratio",
+        "mouth_asymmetry",
+        "expressivity_sd",
+        "smile_ratio",
+        "frown_ratio",
+        "perclos",
+        "blink_duration_ms",
+        "gaze_down_ratio",
+        "gaze_shift_rate",
+        "head_movement_energy",
+        "nod_rate",
+        "stillness_ratio",
+    }
+)
 
 
 def _finite(value: Any) -> float | None:
@@ -105,6 +131,7 @@ def sanitize_capture(payload: Any) -> dict[str, Any]:
 
 def baseline_features(capture: dict[str, Any]) -> dict[str, float]:
     """Subset of capture fields that feed the longitudinal baseline."""
+    face_quality_ok = face_quality_checked(capture)
     keys = (
         "jaw_range",
         "visual_syllable_rate",
@@ -140,6 +167,19 @@ def baseline_features(capture: dict[str, Any]) -> dict[str, float]:
     return {
         key: capture[key]
         for key in keys
+        if (key not in FACE_BASELINE_KEYS or face_quality_ok)
         if isinstance(capture.get(key), (int, float))
         and not isinstance(capture.get(key), bool)
     }
+
+
+def face_quality_checked(capture: dict[str, Any]) -> bool:
+    """Whether a capture passed the current face coverage, pose and light gates."""
+    frames = _finite(capture.get("frames"))
+    return (
+        frames is not None
+        and 30 <= frames <= 5400
+        and (_finite(capture.get("face_ratio")) or 0.0) >= 0.70
+        and (_finite(capture.get("pose_ratio")) or 0.0) >= 0.65
+        and (_finite(capture.get("lighting_ratio")) or 0.0) >= 0.70
+    )

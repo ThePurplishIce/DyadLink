@@ -15,7 +15,11 @@ import streamlit as st
 from modules import baseline, session_store
 from modules.browser_history import current_token
 from modules.i18n import tr
-from modules.vision_features import baseline_features, sanitize_capture
+from modules.vision_features import (
+    baseline_features,
+    face_quality_checked,
+    sanitize_capture,
+)
 
 _MAX_CAPTURES = 8
 _MAX_NOTE_SCAN = 6
@@ -77,6 +81,8 @@ def record_result(res: Any) -> dict[str, Any] | None:
         session_store.save_captures(token, captures)
         features = baseline_features(cleaned)
         if features:
+            if face_quality_checked(cleaned):
+                features = {"face_quality_v2": 1.0, **features}
             baseline.record_sample(token, features)
 
     _append_chat_note(cleaned)

@@ -15,6 +15,7 @@ import numpy as np
 
 from modules import emotion_assessment as ea
 from modules import preferences as prefs
+from modules.audio_features import analyze_wav
 
 
 NOW = 1_900_000_000.0
@@ -388,6 +389,14 @@ def _tone_wav() -> bytes:
         + 0.08 * np.sin(2 * np.pi * 540 * t)
     )
     return _wav(tone)
+
+
+def test_audio_features_report_clipping_ratio() -> None:
+    rate = 16000
+    clean = analyze_wav(_tone_wav())
+    clipped = analyze_wav(_wav(np.ones(rate * 2)))
+    assert clean is not None and clean["clipping_ratio"] == 0.0
+    assert clipped is not None and clipped["clipping_ratio"] > 0.99
 
 
 def test_audio_gate_rejects_short_silent_and_noisy_clips() -> None:

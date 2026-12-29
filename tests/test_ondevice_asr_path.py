@@ -41,8 +41,24 @@ class TestValidClientVocal:
             "pause_per_min": 25.0,
             "mean_pause_s": 0.5,
             "f0_sd_st": 2.4,
+            "clipping_ratio": 0.001,
+            "periodicity_ratio": 0.65,
         }
         assert _valid_client_vocal(vocal) == {k: float(v) for k, v in vocal.items()}
+
+    def test_accepts_quality_metrics_but_bounds_them(self):
+        vocal = {
+            "duration_s": 4.2,
+            "voiced_ratio": 0.8,
+            "clipping_ratio": 0.01,
+            "periodicity_ratio": 0.7,
+        }
+        assert _valid_client_vocal(vocal) == {
+            key: float(value) for key, value in vocal.items()
+        }
+        assert _valid_client_vocal(
+            {"duration_s": 4.2, "clipping_ratio": 1.2}
+        ) == {"duration_s": 4.2}
 
     def test_rejects_unknown_keys(self):
         vocal = {"duration_s": 4.0, "evil_key": 1.0}

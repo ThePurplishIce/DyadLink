@@ -88,7 +88,10 @@ def _ewma_stats(samples: list[dict]) -> dict[str, dict[str, float]]:
     for sample in samples:
         ts = sample.get("ts")
         for key, value in sample.items():
-            if key == "ts" or not isinstance(value, (int, float)):
+            if (
+                key in {"ts", "face_quality_v2"}
+                or not isinstance(value, (int, float))
+            ):
                 continue
             state = online.setdefault(key, {"mean": float(value), "var": 0.0})
             n = counts.get(key, 0)
@@ -119,6 +122,25 @@ def feature_stats(token: str) -> dict[str, dict[str, float]]:
     return _ewma_stats(_samples(token))
 
 
+def quality_feature_stats(token: str) -> dict[str, dict[str, float]]:
+    """Baseline stats with old/unqualified face samples excluded.
+
+    Voice features remain usable; face features require the quality marker
+    written by current captures after coverage, pose and lighting checks.
+    """
+    from .vision_features import FACE_BASELINE_KEYS
+
+    filtered: list[dict] = []
+    for sample in _samples(token):
+        clean = dict(sample)
+        face_ok = clean.pop("face_quality_v2", None) == 1.0
+        if not face_ok:
+            for feature in FACE_BASELINE_KEYS:
+                clean.pop(feature, None)
+        filtered.append(clean)
+    return _ewma_stats(filtered)
+
+
 def latest_sample(token: str) -> dict[str, float]:
     samples = _samples(token)
     if not samples:
@@ -127,7 +149,8 @@ def latest_sample(token: str) -> dict[str, float]:
     return {
         key: float(value)
         for key, value in latest.items()
-        if key != "ts" and isinstance(value, (int, float))
+        if key not in {"ts", "face_quality_v2"}
+        and isinstance(value, (int, float))
     }
 
 
@@ -169,7 +192,8 @@ def evaluate(token: str) -> dict[str, dict[str, Any]]:
     latest = {
         key: float(value)
         for key, value in samples[-1].items()
-        if key != "ts" and isinstance(value, (int, float))
+        if key not in {"ts", "face_quality_v2"}
+        and isinstance(value, (int, float))
     }
     result: dict[str, dict[str, Any]] = {}
     for feature, value in latest.items():

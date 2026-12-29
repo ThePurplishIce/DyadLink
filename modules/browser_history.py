@@ -101,6 +101,25 @@ def reset_token_bound_state() -> None:
         "emotion_enabled_toggle",
         "family_share_enabled",
         "family_share_enabled_toggle",
+        "family_account_share_enabled",
+        "family_account_share_enabled_toggle",
+        "personal_change_enabled",
+        "personal_change_enabled_toggle",
+        "personal_change_epoch",
+        "personal_change_notice",
+        "personal_change_feedback",
+        "wellbeing_checkin_enabled",
+        "wellbeing_checkin_enabled_toggle",
+        "wellbeing_family_report_enabled",
+        "wellbeing_family_report_enabled_toggle",
+        "wellbeing_mood",
+        "wellbeing_energy",
+        "wellbeing_sleep",
+        "wellbeing_cough",
+        "wellbeing_delete_pending",
+        "family_invite_code",
+        "family_portal_redeem_code",
+        "family_portal_notice",
         "emotion_demo_mode",
         "emotion_demo_mode_toggle",
         "profile_epoch",
@@ -253,7 +272,13 @@ def get_browser_history() -> list[dict[str, object]]:
 
 
 def clear_browser_history() -> None:
-    session_store.clear_observational_data(_token())
+    token = _token()
+    from modules import auth
+
+    account = auth.account_for_token(token)
+    if account:
+        auth.revoke_all_family_shares(account["username_key"])
+    session_store.clear_observational_data(token)
     st.session_state[_STATE_KEY] = []
     st.session_state[_CLEARED_KEY] = time.time()
     for key in ("auto_memory_log", "informant_report", "informant_report_turn",
@@ -275,6 +300,19 @@ def _reset_companion_session() -> None:
         "emotion_enabled_toggle",
         "family_share_enabled",
         "family_share_enabled_toggle",
+        "personal_change_enabled",
+        "personal_change_enabled_toggle",
+        "personal_change_notice",
+        "personal_change_feedback",
+        "wellbeing_checkin_enabled",
+        "wellbeing_checkin_enabled_toggle",
+        "wellbeing_family_report_enabled",
+        "wellbeing_family_report_enabled_toggle",
+        "wellbeing_mood",
+        "wellbeing_energy",
+        "wellbeing_sleep",
+        "wellbeing_cough",
+        "wellbeing_delete_pending",
         "emotion_demo_mode",
         "emotion_demo_mode_toggle",
         "profile_backfill_done",
@@ -282,7 +320,13 @@ def _reset_companion_session() -> None:
         "companion_active_turn_ids",
     ):
         st.session_state.pop(key, None)
-    for epoch_key in ("profile_epoch", "emotion_epoch", "demo_epoch", "share_epoch"):
+    for epoch_key in (
+        "profile_epoch",
+        "emotion_epoch",
+        "demo_epoch",
+        "share_epoch",
+        "personal_change_epoch",
+    ):
         st.session_state[epoch_key] = uuid.uuid4().hex
 
 

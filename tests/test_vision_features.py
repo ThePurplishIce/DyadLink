@@ -7,10 +7,14 @@ def _payload(**overrides):
         "duration_s": 30.0,
         "frames": 900,
         "face_ratio": 0.98,
+        "pose_ratio": 0.9,
+        "lighting_ratio": 0.9,
         "has_audio": True,
         "capture_id": 3,
         "captured_at": 1_700_000_000_000,
         "jaw_range": 0.42,
+        "smile_ratio": 0.42,
+        "frown_ratio": 0.12,
         "visual_syllable_rate": 210.0,
         "blink_rate": 18.0,
         "head_pitch_sd": 3.2,
@@ -79,6 +83,19 @@ def test_baseline_features_excludes_meta() -> None:
     assert all(isinstance(v, float) for v in features.values())
 
 
+def test_baseline_drops_face_metrics_when_camera_quality_is_weak() -> None:
+    features = baseline_features(
+        sanitize_capture(_payload(pose_ratio=0.2, lighting_ratio=0.9))
+    )
+    assert "jaw_range" not in features
+    assert "head_yaw_sd" not in features
+    assert "pause_per_min" in features
+    too_short = baseline_features(
+        sanitize_capture(_payload(frames=20, pose_ratio=0.9, lighting_ratio=0.9))
+    )
+    assert "jaw_range" not in too_short
+
+
 def test_captures_restore_from_token_store() -> None:
     """vision_captures must survive a refresh (new session state)."""
     import streamlit as st
@@ -109,3 +126,35 @@ def test_captures_restore_from_token_store() -> None:
     finally:
         st.session_state.clear()
         session_store.clear_token(token)
+
+
+def test_only_quality_checked_face_captures_mark_baseline_samples(
+    tmp_path, monkeypatch
+) -> None:
+    import streamlit as st
+    from modules import session_store
+    from modules.vision_session import record_result
+
+    monkeypatch.setattr(session_store, "_STORE_PATH", tmp_path / "store.json")
+    token = "face-quality-marker"
+    st.session_state.clear()
+    st.session_state["_dl_token"] = token
+    try:
+        record_result({"result": _payload(capture_id=201)})
+        record_result(
+            {
+                "result": _payload(
+                    capture_id=202,
+                    pose_ratio=0.2,
+                    lighting_ratio=0.9,
+                )
+            }
+        )
+        samples = session_store.get_feature_samples(token)
+        assert len(samples) == 2
+        assert samples[0]["face_quality_v2"] == 1.0
+        assert "smile_ratio" in samples[0]
+        assert "face_quality_v2" not in samples[1]
+        assert "smile_ratio" not in samples[1]
+    finally:
+        st.session_state.clear()

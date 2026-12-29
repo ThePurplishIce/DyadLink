@@ -345,6 +345,24 @@ def get_extra(token: str, key: str):
     return None
 
 
+def clear_extra(token: str, key: str) -> None:
+    """Delete one namespaced extra without disturbing other saved extras."""
+    if not token or not isinstance(key, str) or not key:
+        return
+
+    def apply(record: dict) -> None:
+        extras = record.get("extras")
+        if not isinstance(extras, dict):
+            return
+        extras.pop(key, None)
+        if extras:
+            record["extras"] = extras
+        else:
+            record.pop("extras", None)
+
+    _mutate(token, apply)
+
+
 
 def _canonical_json(value) -> str:
     try:
@@ -462,8 +480,34 @@ def merge_records(source_token: str, target_token: str) -> bool:
                 (target_report, source_report),
                 key=lambda report: _record_time(report, ("generated_at", "ts")),
             )
+        target_checkins = target_extras.get("wellbeing_checkins")
+        source_checkins = source_extras.get("wellbeing_checkins")
+        if merged["settings"].get("wellbeing_checkin_enabled") is True and (
+            isinstance(target_checkins, list) or isinstance(source_checkins, list)
+        ):
+            by_day: dict[str, dict] = {}
+            for item in source_checkins if isinstance(source_checkins, list) else []:
+                if isinstance(item, dict) and isinstance(item.get("date"), str):
+                    by_day[item["date"]] = item
+            # Existing account data wins when both tokens contain the same day.
+            for item in target_checkins if isinstance(target_checkins, list) else []:
+                if isinstance(item, dict) and isinstance(item.get("date"), str):
+                    by_day[item["date"]] = item
+            extras["wellbeing_checkins"] = [
+                by_day[day] for day in sorted(by_day)[-90:]
+            ]
+        elif merged["settings"].get("wellbeing_checkin_enabled") is not True:
+            if isinstance(target_checkins, list) or isinstance(source_checkins, list):
+                extras.pop("wellbeing_checkins", None)
+            if (
+                "wellbeing_checkin_enabled" in merged["settings"]
+                or "wellbeing_family_report_enabled" in merged["settings"]
+            ):
+                merged["settings"]["wellbeing_family_report_enabled"] = False
         if extras:
             merged["extras"] = extras
+        else:
+            merged.pop("extras", None)
 
         # Preference memory and emotion events are separate namespaces; merge
         # them deterministically instead of letting the shallow extras merge
@@ -520,6 +564,11 @@ def clear_observational_data(token: str) -> None:
         return
 
     def apply(record: dict) -> None:
+        settings = record.get("settings")
+        if isinstance(settings, dict):
+            if settings.get("wellbeing_checkin_enabled"):
+                settings["wellbeing_epoch"] = str(time.time_ns())
+            settings["family_account_share_enabled"] = False
         for key in (
             "messages",
             "captures",

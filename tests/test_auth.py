@@ -1,7 +1,10 @@
+import hashlib
 import sqlite3
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+from streamlit.testing.v1 import AppTest
 
 from modules import auth, session_store
 
@@ -90,6 +93,26 @@ def test_login_merges_anonymous_record_into_canonical_token(stores, monkeypatch)
         "informant_report",
         {"generated_at": 2.0, "summary": "new report"},
     )
+    session_store.save_extra(
+        "anon-token",
+        "wellbeing_checkins",
+        [
+            {"date": "2026-07-18", "mood": 2},
+            {"date": "2026-07-19", "mood": 3},
+        ],
+    )
+    session_store.save_extra(
+        "canonical-token",
+        "wellbeing_checkins",
+        [
+            {"date": "2026-07-18", "mood": 4},
+            {"date": "2026-07-20", "mood": 5},
+        ],
+    )
+    session_store.update_settings(
+        "canonical-token",
+        {"wellbeing_checkin_enabled": True},
+    )
 
     adopted = []
     monkeypatch.setattr(auth, "ensure_token", lambda: "anon-token")
@@ -107,7 +130,169 @@ def test_login_merges_anonymous_record_into_canonical_token(stores, monkeypatch)
     assert record["feature_samples"][0]["pause_per_min"] == 4.0
     assert record["extras"]["memory_log"][0]["id"] == "note-new"
     assert record["extras"]["informant_report"]["summary"] == "new report"
+    checkins = record["extras"]["wellbeing_checkins"]
+    assert [item["date"] for item in checkins] == [
+        "2026-07-18",
+        "2026-07-19",
+        "2026-07-20",
+    ]
+    assert checkins[0]["mood"] == 4
     assert auth.account_for_token("anon-token")["username_key"] == "restore-user"
+
+
+def test_account_merge_drops_checkins_when_target_opted_out(stores):
+    session_store.save_extra(
+        "source-token",
+        "wellbeing_checkins",
+        [{"date": "2026-07-19", "mood": 3, "energy": 3, "sleep": 3, "cough": 0}],
+    )
+    session_store.save_extra(
+        "target-token",
+        "wellbeing_checkins",
+        [{"date": "2026-07-18", "mood": 4, "energy": 4, "sleep": 4, "cough": 0}],
+    )
+    session_store.update_settings(
+        "target-token",
+        {
+            "wellbeing_checkin_enabled": False,
+            "wellbeing_family_report_enabled": True,
+        },
+    )
+    assert session_store.merge_records("source-token", "target-token")
+    record = session_store.get_record("target-token")
+    assert "wellbeing_checkins" not in record.get("extras", {})
+    assert record["settings"]["wellbeing_family_report_enabled"] is False
+
+
+def test_family_invite_shares_only_weekly_summary_and_can_be_revoked(stores):
+    owner = auth.create_account("elder-owner", "password123")
+    viewer = auth.create_account("family-viewer", "password123")
+    owner_token = "elder-owner-token"
+    auth._set_primary_token(owner["username_key"], owner_token)
+    session_store.update_settings(
+        owner_token,
+        {
+            "family_account_share_enabled": True,
+            "wellbeing_checkin_enabled": True,
+        },
+    )
+    today = date.today()
+    session_store.save_extra(
+        owner_token,
+        "wellbeing_checkins",
+        [
+            {
+                "date": (today - timedelta(days=offset)).isoformat(),
+                "mood": 4,
+                "energy": 3,
+                "sleep": 4,
+                "cough": 1,
+            }
+            for offset in (0, 1, 2)
+        ],
+    )
+
+    code = auth.create_family_invite(owner["username_key"])
+    assert code
+    conn = sqlite3.connect(str(stores / "auth.sqlite3"))
+    try:
+        saved_invite_hash = conn.execute(
+            "SELECT code_hash FROM family_invites"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert saved_invite_hash == hashlib.sha256(code.encode("utf-8")).hexdigest()
+    assert saved_invite_hash != code
+    assert auth.redeem_family_invite(owner["username_key"], code) is None
+    accepted = auth.redeem_family_invite(viewer["username_key"], code)
+    assert accepted["username_key"] == owner["username_key"]
+    assert auth.redeem_family_invite(viewer["username_key"], code) is None
+    assert auth.family_shared_owners(viewer["username_key"])[0]["username_key"] == owner[
+        "username_key"
+    ]
+    summary = auth.shared_family_summary(
+        viewer["username_key"],
+        owner["username_key"],
+    )
+    assert summary["summary"]["days"] == 3
+    assert set(summary) == {"display_name", "summary"}
+
+    auth.revoke_family_share(owner["username_key"], viewer["username_key"])
+    assert auth.family_shared_owners(viewer["username_key"]) == []
+    assert (
+        auth.shared_family_summary(
+            viewer["username_key"],
+            owner["username_key"],
+        )
+        is None
+    )
+
+
+def test_family_invites_expire_and_owner_opt_out_blocks_redemption(stores):
+    owner = auth.create_account("invite-owner", "password123")
+    viewer = auth.create_account("invite-viewer", "password123")
+    owner_token = "invite-owner-token"
+    auth._set_primary_token(owner["username_key"], owner_token)
+    session_store.update_settings(
+        owner_token,
+        {
+            "family_account_share_enabled": True,
+            "wellbeing_checkin_enabled": True,
+        },
+    )
+    expired_code = auth.create_family_invite(owner["username_key"])
+    digest = hashlib.sha256(expired_code.encode("utf-8")).hexdigest()
+    conn = sqlite3.connect(str(stores / "auth.sqlite3"))
+    try:
+        conn.execute(
+            "UPDATE family_invites SET expires_at = 0 WHERE code_hash = ?",
+            (digest,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    assert auth.redeem_family_invite(viewer["username_key"], expired_code) is None
+
+    code = auth.create_family_invite(owner["username_key"])
+    session_store.update_settings(owner_token, {"family_account_share_enabled": False})
+    assert auth.redeem_family_invite(viewer["username_key"], code) is None
+    assert auth.family_shared_owners(viewer["username_key"]) == []
+
+
+def test_family_access_does_not_return_after_owner_opt_out(stores):
+    owner = auth.create_account("revoke-owner", "password123")
+    viewer = auth.create_account("revoke-viewer", "password123")
+    owner_token = "revoke-owner-token"
+    auth._set_primary_token(owner["username_key"], owner_token)
+    session_store.update_settings(
+        owner_token,
+        {
+            "family_account_share_enabled": True,
+            "wellbeing_checkin_enabled": True,
+        },
+    )
+    code = auth.create_family_invite(owner["username_key"])
+    assert auth.redeem_family_invite(viewer["username_key"], code)
+
+    session_store.update_settings(owner_token, {"family_account_share_enabled": False})
+    assert auth.family_shared_owners(viewer["username_key"]) == []
+    assert auth.family_share_viewers(owner["username_key"]) == []
+
+    session_store.update_settings(owner_token, {"family_account_share_enabled": True})
+    assert auth.family_shared_owners(viewer["username_key"]) == []
+
+
+def test_family_portal_requires_a_separate_account():
+    def render_family_page():
+        from modules import auth as auth_module
+        from modules import family_portal as family_portal_module
+
+        auth_module.current_account = lambda: None
+        family_portal_module.run()
+
+    app = AppTest.from_function(render_family_page).run()
+    assert not app.exception
+    assert app.info
 
 
 def test_token_bound_to_another_account_is_never_merged_or_stolen(stores, monkeypatch):

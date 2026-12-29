@@ -40,6 +40,30 @@ def test_call_controls_present() -> None:
         assert css_class in html
 
 
+def test_personal_change_summary_is_opt_in_and_aggregate_only() -> None:
+    source = _main_js()
+    assert "cfg.personalChangeEnabled === true" in source
+    assert "visual: turnFace || undefined" in source
+    assert "function summarizeTurnFace" in source
+    assert "frames: frames.length" in source
+    assert "pose_ratio: r3(poseRatio)" in source
+    assert "lighting_ratio: r3(lightingRatio)" in source
+    assert "clipping_ratio:" in source
+    assert "periodicity_ratio = r3(periodicityRatio)" in source
+    assert "getImageData" in source
+    assert "now - brightnessSampleAt < 1000" in source
+
+
+def test_mobile_performance_metrics_are_local_and_face_inference_is_capped() -> None:
+    source = _main_js()
+    assert "const FACE_INFERENCE_HZ = 15" in source
+    assert "t - lastFaceInferenceAt >= FACE_INFERENCE_INTERVAL_MS" in source
+    assert "replyAudio.onplaying" in source
+    assert "replyLatencySamples.length > 30" in source
+    assert "P50" in source and "P95" in source
+    assert not re.search(r'setStateValue\([^)]*(?:latency|performance|fps)', source, re.I)
+
+
 def test_component_js_bundles_avatar_before_main() -> None:
     js = vision_component._load_js()
     assert js.index("function createAvatar") < js.index("export default")

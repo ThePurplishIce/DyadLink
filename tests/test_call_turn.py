@@ -73,3 +73,37 @@ def test_utterance_wav_size_stays_under_limit() -> None:
     wav = _make_wav_pcm16(seconds=30.0)
     b64 = base64.b64encode(wav).decode("ascii")
     assert len(b64) < 1_500_000
+
+
+def test_quality_gate_numbers_are_not_saved_with_chat_vocal_metrics() -> None:
+    import streamlit as st
+
+    from modules.home import _attach_speech_metric
+
+    st.session_state.clear()
+    st.session_state["chat_messages"] = [
+        {"role": "user", "mid": "turn-1", "content": "今天天气很好"}
+    ]
+    try:
+        _attach_speech_metric(
+            "今天天气很好",
+            5000,
+            turn_id="turn-1",
+            voice_features={
+                "duration_s": 5.0,
+                "voiced_ratio": 0.8,
+                "silence_ratio": 0.2,
+                "pause_per_min": 12.0,
+                "mean_pause_s": 0.3,
+                "f0_sd_st": 2.0,
+                "clipping_ratio": 0.0,
+                "periodicity_ratio": 0.7,
+                "spectral_flatness": 0.2,
+            },
+        )
+        stored = st.session_state["chat_messages"][0]["vocal"]
+        assert "clipping_ratio" not in stored
+        assert "periodicity_ratio" not in stored
+        assert "spectral_flatness" not in stored
+    finally:
+        st.session_state.clear()

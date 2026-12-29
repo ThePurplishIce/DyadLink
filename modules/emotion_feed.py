@@ -1,9 +1,9 @@
 """Read-only family-facing emotion feed rendered inside the observation drawer.
 
-This is a *same-account* drawer view (the existing app has one account token).
-Independent family accounts / roles / cross-device push are out of scope, so
-this module never creates a new channel or exposes raw evidence.  It reads the
-persisted event document fresh on each render and only asks
+This is a *same-account* drawer view. A separate family portal only shares
+coarse, explicitly authorized weekly self-reports; it never exposes these
+emotion events. This module never exposes raw evidence. It reads the persisted
+event document fresh on each render and only asks
 ``emotion_assessment.family_visible_events`` what may be shown.
 """
 

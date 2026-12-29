@@ -128,16 +128,16 @@ def main() -> None:
         <style>
         .research-hero {
             padding: clamp(1.4rem, 4vw, 2.6rem);
-            border: 1px solid rgba(37, 99, 255, 0.36);
+            border: 1px solid #8a5a34;
             border-radius: 1.4rem;
             background:
-                radial-gradient(ellipse 60% 80% at 92% 40%, rgba(37, 99, 255, 0.10), transparent 70%),
-                linear-gradient(135deg, #ffffff 0%, #eef4ff 100%);
-            box-shadow: 0 24px 70px rgba(30, 64, 140, 0.14);
+                radial-gradient(ellipse 60% 80% at 92% 40%, rgba(255, 203, 71, 0.25), transparent 70%),
+                linear-gradient(135deg, #ffffff 0%, #fff8e4 100%);
+            box-shadow: 0 24px 70px rgba(106, 66, 34, 0.2);
         }
         .research-hero h1 {
             margin: 0 0 0.8rem;
-            color: #0b1b33;
+            color: #43291a;
             font-size: clamp(2rem, 5vw, 3.2rem);
             line-height: 1.15;
             letter-spacing: -0.03em;
@@ -145,13 +145,13 @@ def main() -> None:
         .research-hero p {
             max-width: 850px;
             margin: 0;
-            color: #52627e;
+            color: #6b4c36;
             font-size: clamp(1.05rem, 2vw, 1.25rem);
             line-height: 1.7;
         }
         .research-slogan {
             margin: 1.8rem 0 0.5rem;
-            background: linear-gradient(100deg, #2563ff, #06b6d4 55%, #7c5cff);
+            background: linear-gradient(100deg, #2a6115, #3f8a24 55%, #8a5a34);
             -webkit-background-clip: text;
             background-clip: text;
             -webkit-text-fill-color: transparent;
@@ -160,7 +160,7 @@ def main() -> None:
             line-height: 1.25;
         }
         .research-scale-note {
-            color: #52627e;
+            color: #6b4c36;
             font-size: 1rem;
             line-height: 1.6;
         }

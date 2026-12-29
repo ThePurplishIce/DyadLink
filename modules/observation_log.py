@@ -9,6 +9,7 @@ from modules.browser_history import current_token
 from modules.emotion_feed import render_emotion_feed
 from modules.i18n import tr
 from modules.text_features import merge_utterance_metrics
+from modules.wellbeing import render_panel as render_wellbeing_panel
 
 
 DIMENSION_LABEL_KEYS = {
@@ -531,6 +532,18 @@ def _render_vision_metrics() -> None:
         )
         if face_ratio < 0.5:
             st.caption(tr("vision_quality_weak"))
+    pose_ratio = latest.get("pose_ratio")
+    lighting_ratio = latest.get("lighting_ratio")
+    if isinstance(pose_ratio, (int, float)) and isinstance(
+        lighting_ratio, (int, float)
+    ):
+        st.caption(
+            tr(
+                "vision_quality_pose_light",
+                pose=round(float(pose_ratio) * 100),
+                light=round(float(lighting_ratio) * 100),
+            )
+        )
 
     for group_key, features in _VISION_GROUPS:
         flat = [
@@ -624,7 +637,9 @@ def _render_trends() -> None:
         if not isinstance(ts, (int, float)):
             continue
         for key, value in sample.items():
-            if key == "ts" or not isinstance(value, (int, float)):
+            if key in {"ts", "face_quality_v2"} or not isinstance(
+                value, (int, float)
+            ):
                 continue
             series.setdefault(key, []).append((float(ts), float(value)))
     options = [key for key, points in series.items() if len(points) >= 2]
@@ -776,9 +791,42 @@ def _persist_notes(notes: list) -> None:
 def render_observation_panel() -> None:
     with st.container(border=True):
         st.markdown(f"### {tr('observation_title')}")
+        if isinstance(st.session_state.get("personal_change_notice"), dict):
+            st.info(
+                f"**{tr('personal_change_heading')}**\n\n"
+                f"{tr('personal_change_copy')}"
+            )
+            positive, negative = st.columns(2, gap="small")
+            with positive:
+                if st.button(
+                    tr("personal_change_feedback_yes"),
+                    key="personal_change_feedback_yes",
+                    width="stretch",
+                ):
+                    st.session_state["personal_change_feedback"] = "yes"
+                    st.session_state.pop("personal_change_notice", None)
+                    st.rerun()
+            with negative:
+                if st.button(
+                    tr("personal_change_feedback_no"),
+                    key="personal_change_feedback_no",
+                    width="stretch",
+                ):
+                    st.session_state["personal_change_feedback"] = "no"
+                    st.session_state.pop("personal_change_notice", None)
+                    st.rerun()
+            if st.button(
+                tr("personal_change_dismiss"),
+                key="dismiss_personal_change_notice",
+                width="stretch",
+            ):
+                st.session_state.pop("personal_change_notice", None)
+        if st.session_state.get("personal_change_feedback") in {"yes", "no"}:
+            st.caption(tr("personal_change_feedback_ack"))
         # Experimental emotion summary is an independent read-only section;
         # it never feeds the legacy baseline, informant report or radar.
         render_emotion_feed()
+        render_wellbeing_panel()
         _render_informant_report()
         has_speech = any(
             message.get("role") == "user"

@@ -1,3 +1,4 @@
+import json
 from html import escape
 
 import streamlit as st
@@ -57,7 +58,9 @@ def render_accessibility() -> None:
     a11y = _a11y_state()
     scale = a11y["font_scale"]
 
-    css = f"html {{ font-size: calc(16px * {scale}) !important; }}"
+    css = f"html {{ font-size: calc(18px * {scale}) !important; }}"
+    label = json.dumps(tr("settings_button"), ensure_ascii=False)
+    css += f'button[data-testid="stExpandSidebarButton"]::after {{ content: {label}; }}'
     if a11y["contrast"]:
         css += CONTRAST_CSS
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)

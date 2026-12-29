@@ -45,9 +45,9 @@ _ICON_HANGUP = (
 
 _VISION_CSS = """
 .dlv {
-  --c: #2563ff; --m: #10b981; --v: #7c5cff; --a: #f59e0b; --r: #ef4455;
-  --ink: #0b1b33; --mut: #52627e; --dim: #8a97ad;
-  --line: rgba(37, 99, 255, 0.14); --line2: rgba(37, 99, 255, 0.36);
+  --c: #8a5a34; --m: #3f8a24; --v: #c9662c; --a: #d99a14; --r: #c7362b;
+  --ink: #43291a; --mut: #6b4c36; --dim: #8b705a;
+  --line: rgba(138, 90, 52, 0.3); --line2: #8a5a34;
   --mono: "JetBrains Mono", "SF Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
   position: relative;
   font-family: inherit;
@@ -330,6 +330,50 @@ _VISION_CSS = """
   .dlv-round, .dlv-analysis, .dlv-drawer-toggle { transition: none; }
   .dlv.speaking .dlv-avatar-fallback span, .dlv-livechip i, .dlv-noface { animation: none; }
 }
+
+/* ---- game skin: a big companion, a small self view, large round keys.
+        Technical read-outs stay in the DOM but are not shown. ---- */
+.dlv-panel-h, .dlv-meters, .dlv-mesh, .dlv-voicepath, .dlv-pause { display: none; }
+.dlv-peer-name { font-size: 1.6rem; }
+.dlv-status { font-size: 1.1rem; }
+.dlv-livechip { font-family: inherit; font-size: 0.9rem; letter-spacing: 0; background: #fffdf6; }
+.dlv-timer { font-family: inherit; font-size: 1.2rem; }
+.dlv-panel { background: #fffdf6; border: 3px solid var(--c); border-radius: 24px; box-shadow: none; }
+.dlv-tile { border: 3px solid var(--c); border-radius: 18px; background: #c9ebee; }
+.dlv-avatar-tile { background: #a7dcec url("app/static/ui/yard.svg") center bottom / cover; }
+.dlv-self-tile::after { display: none; }
+.dlv-self-tile.has-face { border-color: var(--m); }
+.dlv:not(.running) .dlv-self-tile::before, .dlv-noface { font-family: inherit; font-size: 1rem; letter-spacing: 0; }
+.dlv-voice { background: #fff8e4; }
+.dlv-voice-h { font-family: inherit; font-size: 1rem; letter-spacing: 0; }
+.dlv-caption { font-size: 1.35rem; background: #fffdf6; color: var(--ink); border: 3px solid var(--c); border-radius: 20px; }
+.dlv-controlbar { background: #fffdf6; border: 3px solid var(--c); box-shadow: 0 6px 0 rgba(106, 66, 34, 0.4); }
+.dlv-ctl { width: 5.4rem; }
+.dlv-ctl-lbl { display: block; font-size: 0.95rem; color: var(--ink); }
+.dlv-round { width: 4rem; height: 4rem; background: #ffcb47; color: var(--ink); border: 3px solid #d99a14; box-shadow: 0 4px 0 #d99a14; }
+.dlv-mic { box-shadow: 0 4px 0 #d99a14, 0 0 0 calc(var(--lvl, 0) * 0.5rem) rgba(63, 138, 36, 0.35); }
+.dlv-round:hover:not(:disabled) { background: #ffd666; box-shadow: 0 4px 0 #d99a14; }
+.dlv-round svg { width: 1.9rem; height: 1.9rem; }
+.dlv-round.off { background: #6b4c36; border-color: #43291a; }
+.dlv-start, .dlv-start:hover:not(:disabled) { width: 4.4rem; height: 4.4rem; background: #3f8a24; color: #fff; border: 3px solid #2a6115; box-shadow: 0 4px 0 #2a6115; }
+.dlv-stop, .dlv-stop:hover:not(:disabled) { width: 4.4rem; height: 4.4rem; background: #c7362b; color: #fff; border: 3px solid #8c1f17; box-shadow: 0 4px 0 #8c1f17; }
+.dlv-drawer-toggle { font-family: inherit; font-size: 1rem; letter-spacing: 0; }
+.dlv-note, .dlv-error { font-size: 1rem; }
+.dlv-avatar-fallback span { width: 46%; max-width: 14rem; font-size: 0; background: #a7dcec url("app/static/ui/xiaoban-face.webp") center / cover; border: 5px solid #8a5a34; }
+.dlv-video, .dlv-cam-off { background: #c9ebee; }
+@media (max-width: 760px) {
+  .dlv-controlbar { width: auto; gap: 0.2rem; padding: 0.5rem 0.3rem 0.4rem; }
+  .dlv-ctl { width: 4.1rem; }
+  .dlv-ctl-lbl { font-size: 0.85rem; }
+  .dlv-round, .dlv-start, .dlv-start:hover:not(:disabled), .dlv-stop, .dlv-stop:hover:not(:disabled) { width: 3.3rem; height: 3.3rem; }
+}
+@media (min-width: 761px) {
+  .dlv-panels, .dlv.voice .dlv-panels { grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); }
+  .dlv-analysis { justify-content: flex-end; }
+  .dlv-self-tile { height: auto; aspect-ratio: 4 / 3; }
+  .dlv-avatar-tile { height: clamp(16rem, calc(100dvh - 26rem), 34rem); flex: none; }
+  .dlv-ctl-lbl { display: block; }
+}
 """
 
 
@@ -510,6 +554,7 @@ def mount_vision_observer(
     mode: str = "observe",
     call_reply: dict | None = None,
     video: bool = True,
+    personal_change_enabled: bool = False,
 ):
     """Mount the observation component and return its ``ComponentResult``.
 
@@ -531,6 +576,7 @@ def mount_vision_observer(
             "call_reply": call_reply,
             "avatarBase": _avatar_base(),
             "video": video,
+            "personalChangeEnabled": bool(personal_change_enabled),
         },
         width="stretch",
         height="content",

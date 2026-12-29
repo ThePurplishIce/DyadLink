@@ -18,43 +18,67 @@ import uuid
 
 import streamlit as st
 
-from modules import session_store
+from modules import auth, session_store, wellbeing
 from modules.browser_history import current_token
 from modules.i18n import get_ui_language
 
 _TEXT = {
     "zh-Hans": {
-        "heading": "偏好与情绪（独立开关，默认关闭）",
+        "heading": "偏好、情绪与自我记录（独立开关，默认关闭）",
         "profile": "偏好学习（只影响之后的新讯息）",
         "profile_help": "关闭后不再抽取偏好，也不再把偏好加入回复；已有偏好仍可在「我的偏好」管理和删除。",
         "emotion": "单轮情绪估计（实验性）",
         "emotion_help": "开启后只对之后被接受的本人讯息做估计。关闭会立即删除所有由此产生的情绪事件，抽屉清空。",
         "family": "家庭共享情绪近况",
-        "family_help": "只读共享给同一账号的现有观察抽屉（尚无独立家属账号）。关闭立即隐藏；关闭期间产生的估计之后不会补显。",
+        "family_help": "此开关只控制同一账号观察抽屉里的实验性情绪摘要；独立家属账号不会看到这些估计。关闭后隐藏，关闭期间的估计不会补显。",
+        "family_account_share": "允许独立家属账号查看周报",
+        "family_account_share_help": "默认关闭。需要登录账号并开启每日自述；开启后可通过一次性邀请，把最近 7 天的自述汇总只读分享给家属账号。不会分享聊天、音视频或原始记录；关闭会立即撤销全部家属访问。",
         "demo": "情绪分析示范模式（只显示假数据）",
         "demo_help": "仅供演示：用确定性假适配器在隔离的示范区显示，明确标示非真实分析，永不进入家庭共享。",
+        "change": "个人变化提示（实验性）",
+        "change_help": "默认关闭。开启后，只在语音未明显削波且有足够周期性、脸部覆盖/角度/光照达标，并且声音与面部动作都明显不同于本人历史时，才给一个可选关怀提示；不判断情绪或疾病。逐轮汇总只用于本轮比较，不写入聊天记录；不上传视频。关闭后停止后续提示，已提交的请求可能已在处理中。",
+        "wellbeing": "每日自我近况记录（自愿）",
+        "wellbeing_help": "默认关闭。开启后只保存你选择的心情、精力、睡眠和咳嗽频次数字到伴知记录中，不进聊天、不发送给 AI。关闭时会删除这些记录；也可在观察面板中删除。",
+        "wellbeing_family_report": "允许生成家庭周报",
+        "wellbeing_family_report_help": "默认关闭。开启后可在本机下载最近 7 天的自述均值和咳嗽记录天数；不自动发送、不包含原始对话/音视频，也不是医疗结论。需要至少 3 天记录。",
     },
     "zh-Hant": {
-        "heading": "偏好與情緒（獨立開關，預設關閉）",
+        "heading": "偏好、情緒與自我記錄（獨立開關，預設關閉）",
         "profile": "偏好學習（只影響之後的新訊息）",
         "profile_help": "關閉後不再抽取偏好，也不再把偏好加入回覆；已有偏好仍可在「我的偏好」管理和刪除。",
         "emotion": "單輪情緒估計（實驗性）",
         "emotion_help": "開啟後只對之後被接受的本人訊息做估計。關閉會立即刪除所有由此產生的情緒事件，抽屜清空。",
         "family": "家庭共享情緒近況",
-        "family_help": "只讀共享給同一帳號的現有觀察抽屜（尚無獨立家屬帳號）。關閉立即隱藏；關閉期間產生的估計之後不會補顯。",
+        "family_help": "此開關只控制同一帳號觀察抽屜裡的實驗性情緒摘要；獨立家屬帳號不會看到這些估計。關閉後隱藏，關閉期間的估計不會補顯。",
+        "family_account_share": "允許獨立家屬帳號查看週報",
+        "family_account_share_help": "預設關閉。需要登入帳號並開啟每日自述；開啟後可透過一次性邀請，把最近 7 天的自述摘要唯讀分享給家屬帳號。不會分享聊天、音視頻或原始記錄；關閉會立即撤銷全部家屬存取。",
         "demo": "情緒分析示範模式（只顯示假資料）",
         "demo_help": "僅供示範：用確定性假適配器在隔離的示範區顯示，明確標示非真實分析，永不進入家庭共享。",
+        "change": "個人變化提示（實驗性）",
+        "change_help": "預設關閉。開啟後，只在語音沒有明顯削波且有足夠週期性、臉部覆蓋/角度/光線達標，並且聲音與面部動作都明顯不同於本人歷史時，才給一個可選關懷提示；不判斷情緒或疾病。逐輪彙總只用於本輪比較，不寫入聊天記錄；不會上傳影片。關閉後停止後續提示，已提交的請求可能已在處理中。",
+        "wellbeing": "每日自我近況記錄（自願）",
+        "wellbeing_help": "預設關閉。開啟後只保存你選擇的心情、精力、睡眠和咳嗽頻次數字到伴知記錄中，不進聊天、不傳給 AI。關閉時會刪除這些記錄；也可在觀察面板中刪除。",
+        "wellbeing_family_report": "允許產生家庭週報",
+        "wellbeing_family_report_help": "預設關閉。開啟後可在本機下載最近 7 天的自述平均值與咳嗽記錄天數；不會自動傳送、不含原始對話/音影片，也不是醫療結論。至少需要 3 天記錄。",
     },
     "en": {
-        "heading": "Preferences & emotion (independent, off by default)",
+        "heading": "Preferences, emotion & self-report (independent, off by default)",
         "profile": "Preference learning (future messages only)",
         "profile_help": "When off, no new extraction and no preference block in replies. Existing preferences stay manageable in “My preferences”.",
         "emotion": "Per-turn emotion estimate (experimental)",
         "emotion_help": "When on, only later accepted own messages are assessed. Turning it off immediately deletes all derived emotion events; the drawer becomes empty.",
         "family": "Share emotion summary with family",
-        "family_help": "Read-only inside the existing same-account observation drawer (no independent family accounts yet). Off hides immediately; estimates from the off period never appear later.",
+        "family_help": "This switch controls experimental emotion summaries in the same-account observation drawer only; separate family accounts do not see these estimates. Turning it off hides them, and estimates from the off period never appear later.",
+        "family_account_share": "Allow family account access to weekly summary",
+        "family_account_share_help": "Off by default. Requires sign-in and daily self-reporting. A one-time invite gives a family account read-only access to the last 7 days of self-reported aggregates only—not chat, media, or raw records. Turning this off revokes all family access immediately.",
         "demo": "Emotion analysis demo mode (fake data only)",
         "demo_help": "Demo only: deterministic fake adapters render in an isolated demo section, explicitly labelled as not real and never entering the family feed.",
+        "change": "Personal change cue (experimental)",
+        "change_help": "Off by default. A cue is considered only when audio is not materially clipped and has enough periodicity, face coverage/angle/light pass quality gates, and both voice and facial movement differ from this person's own history. It does not identify emotion or illness. Per-turn summaries are not added to chat history; video is never sent. Turning it off stops future cues; an already submitted request may still be processing.",
+        "wellbeing": "Daily self-reported check-in (optional)",
+        "wellbeing_help": "Off by default. When enabled, only your selected numeric ratings for mood, energy, sleep and cough frequency are saved with your DyadLink record; they are not added to chat or sent to AI. Turning it off deletes these records; you can also delete them from the observation panel.",
+        "wellbeing_family_report": "Allow a family weekly report",
+        "wellbeing_family_report_help": "Off by default. When enabled, you can download a local summary of the last 7 days' self-reported averages and cough-report days. It is never sent automatically, contains no raw chat/audio/video, and is not a medical conclusion. At least 3 days are needed.",
     },
 }
 
@@ -72,6 +96,7 @@ def render_companion_controls() -> None:
     token = current_token()
     if not token:
         return
+    account = auth.current_account()
     settings = session_store.get_settings(token)
     with st.sidebar:
         st.markdown(f"**{_t('heading')}**")
@@ -79,16 +104,54 @@ def render_companion_controls() -> None:
             ("profile_enabled", "profile"),
             ("emotion_enabled", "emotion"),
             ("family_share_enabled", "family"),
+            ("family_account_share_enabled", "family_account_share"),
+            ("personal_change_enabled", "change"),
+            ("wellbeing_checkin_enabled", "wellbeing"),
+            ("wellbeing_family_report_enabled", "wellbeing_family_report"),
         ):
             state_key = key
             if state_key not in st.session_state:
                 st.session_state[state_key] = bool(settings.get(key, False))
+            if (
+                key == "wellbeing_family_report_enabled"
+                and not st.session_state.get("wellbeing_checkin_enabled", False)
+            ):
+                st.session_state[state_key] = False
+                if settings.get(key):
+                    session_store.update_settings(token, {key: False})
+            if key == "family_account_share_enabled" and not (
+                account
+                and st.session_state.get(
+                    "wellbeing_checkin_enabled",
+                    settings.get("wellbeing_checkin_enabled", False),
+                )
+            ):
+                st.session_state[state_key] = False
+                st.session_state.pop(f"{key}_toggle", None)
+                if settings.get(key):
+                    session_store.update_settings(token, {key: False})
+                    if account:
+                        auth.revoke_all_family_shares(account["username_key"])
             now_value = bool(st.session_state.get(state_key, False))
             new_value = st.toggle(
                 _t(label_key),
                 value=now_value,
                 key=f"{key}_toggle",
                 help=_t(f"{label_key}_help"),
+                disabled=(
+                    key == "wellbeing_family_report_enabled"
+                    and not bool(
+                        st.session_state.get("wellbeing_checkin_enabled", False)
+                    )
+                    or key == "family_account_share_enabled"
+                    and not bool(
+                        account
+                        and st.session_state.get(
+                            "wellbeing_checkin_enabled",
+                            settings.get("wellbeing_checkin_enabled", False),
+                        )
+                    )
+                ),
             )
             if new_value == now_value:
                 continue
@@ -126,6 +189,44 @@ def render_companion_controls() -> None:
                 # Any unfinished result from the previous authorization
                 # period must be ignored, even if sharing is turned back on.
                 st.session_state["share_epoch"] = _new_epoch()
+            elif key == "personal_change_enabled":
+                session_store.update_settings(token, {"personal_change_enabled": new_value})
+                st.session_state["personal_change_epoch"] = _new_epoch()
+                if not new_value:
+                    st.session_state.pop("personal_change_notice", None)
+                    st.session_state.pop("personal_change_feedback", None)
+            elif key == "wellbeing_checkin_enabled":
+                if not new_value:
+                    st.session_state["wellbeing_family_report_enabled"] = False
+                    st.session_state.pop("wellbeing_family_report_enabled_toggle", None)
+                    st.session_state["family_account_share_enabled"] = False
+                    st.session_state.pop("family_account_share_enabled_toggle", None)
+                    st.session_state.pop("family_invite_code", None)
+                    if account:
+                        auth.revoke_all_family_shares(account["username_key"])
+                    for widget_key in (
+                        "wellbeing_mood",
+                        "wellbeing_energy",
+                        "wellbeing_sleep",
+                        "wellbeing_cough",
+                        "wellbeing_delete_pending",
+                    ):
+                        st.session_state.pop(widget_key, None)
+                wellbeing.set_enabled(token, new_value)
+            elif key == "family_account_share_enabled":
+                session_store.update_settings(
+                    token,
+                    {"family_account_share_enabled": new_value},
+                )
+                if account:
+                    auth.revoke_all_family_shares(account["username_key"])
+                if not new_value:
+                    st.session_state.pop("family_invite_code", None)
+            elif key == "wellbeing_family_report_enabled":
+                session_store.update_settings(
+                    token,
+                    {"wellbeing_family_report_enabled": new_value},
+                )
             st.rerun()
 
         # Demo mode is session-only and requires the emotion branch to be on.
