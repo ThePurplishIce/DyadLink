@@ -1838,15 +1838,16 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
     const merged = mergePcmRange(startSample, endSample);
     if (!merged || merged.length < audioCtx.sampleRate * 0.35) return;
     const pcm16 = resampleTo16k(merged, audioCtx.sampleRate);
-    vad.specTs = Date.now();
     const asr = window.DlvAsr;
     if (asr && asr.state === "ready") {
+      vad.specTs = Date.now();
       const f32 = new Float32Array(pcm16.length);
       for (let i = 0; i < pcm16.length; i++) f32[i] = pcm16[i] / 32768.0;
       // The promise resolves while the silence window finishes; emit awaits it.
       vad.specPromise = asr.transcribe(f32);
       vad.specLocal = true;
     } else if (cloudAsrOk) {
+      vad.specTs = Date.now();
       // Server-ASR path: upload the clip NOW so server transcription runs
       // during the silence window too. The server caches it by ts and the
       // final emit references it instead of re-uploading.
@@ -2086,7 +2087,7 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
         for (let i = 0; i < pcm16.length; i++) f32[i] = pcm16[i] / 32768.0;
         asr.transcribe(f32).then(sendLocal);
       }
-    } else if (vad.specTs && !vad.specLocal && !vad.specInvalid) {
+    } else if (vad.specTs && !vad.specLocal && !vad.specInvalid && cloudAsrOk) {
       // The clip already went up mid-silence and server-side ASR is running
       // or done — reference it instead of uploading the same bytes again.
       const wavFinal = encodeWavPcm16(pcm16, 16000);
