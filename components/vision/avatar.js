@@ -14,12 +14,20 @@
 //   setUserSmile(0..1)     — gently mirrors the user's smile
 //   setAnalyser(node)      — reply-audio analyser; drives lip-sync
 
-// Resolve the app-relative asset path against the component document's own
-// URL (which carries any mount prefix, e.g. Streamlit Cloud's "/~/+/").
-// document.baseURI also survives srcdoc iframes, unlike location.
+// Resolve app-static asset paths against the deployment mount prefix.
+// Community Cloud mounts the app under "/~/+/" and root-absolute or
+// component-relative "app/static" paths miss that prefix and hit an auth
+// redirect; locally the plain "/app/static" path is correct. The component
+// iframe URL always contains "/component/", so the prefix is whatever came
+// before it.
+function dlMountPrefix() {
+  const path = (window.location && window.location.pathname) || "";
+  const i = path.indexOf("/component/");
+  return i >= 0 ? path.slice(0, i) : "";
+}
+
 function avatarAssetUrl(base, name) {
-  const root = new URL("./", document.baseURI || window.location.href);
-  return new URL(`${base}/${name}`, root).href;
+  return `${dlMountPrefix()}/app/static/${name}`;
 }
 
 function loadAvatarVendor(base) {

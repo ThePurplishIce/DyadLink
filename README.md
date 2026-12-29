@@ -223,9 +223,9 @@
 
 2. **Streamlit rerun 模型下的组件生存术**。自研组件承载音视频通话这种有状态长连接，需要在框架的反复 rerun 中存活：state key 显式注册变更回调、接通问候在按钮点击 pass 预合成随首帧下发、组件状态机容忍重挂载。
 
-3. **静态资源全部自托管**。VRM 模型（纹理压缩后 5.4MB）与 three.js 运行库（esbuild 锁定版本本地打包）由应用自身伺服——国内网络无 CDN 风险；资源路径按页面 URL 相对解析，兼容 Streamlit Cloud 的挂载前缀。
+3. **静态资源全部自托管**。VRM 模型（纹理压缩后 5.4MB）与 three.js 运行库（esbuild 锁定版本本地打包）由应用自身伺服——国内网络无 CDN 风险；资源路径按组件 iframe URL 中的 `/component/` 前缀动态推导挂载点（Streamlit Community Cloud 把应用挂载在 `/~/+/` 下，裸相对路径会绕过前缀被重定向到登录页），本地与云端均解析正确。
 
-4. **3D 院子的注入与存活**。场景画布通过同源组件 iframe 注入父页面并常驻，跨 rerun 不重建；固定在最底层（负 z-index），Streamlit 内容浮于其上；素材全部为 CC0/CC-BY 自托管 GLB（Kenney Nature/Suburban 套件、Quaternius 云朵，蝴蝶贴图经 gltf-transform 压缩 3.1MB→115KB）。
+4. **3D 院子的注入与存活**。场景画布通过同源组件 iframe 注入父页面并常驻，跨 rerun 不重建（注入脚本先探测 `/~/+/` 挂载前缀再决定模块地址）；场景模块以 `import.meta.url` 自我定位加载全部 GLB，并补丁父页面 CSS 中的相对静态引用（字体、插画）；画布固定在最底层（负 z-index），Streamlit 内容浮于其上；素材全部为 CC0/CC-BY 自托管 GLB（Kenney Nature/Suburban 套件、Quaternius 云朵，蝴蝶贴图经 gltf-transform 压缩 3.1MB→115KB）。
 
 5. **数据层 SQLite**。会话、基线、观察指标存于 SQLite（接口与早期 JSON 版兼容，含迁移逻辑）；匿名会话数据 26 小时滚动清理，账号绑定记录免于过期与容量淘汰、保留到用户删除或后端存储重置。可选账号与 token 绑定关系同样存于 SQLite；密码只存 PBKDF2-HMAC-SHA256 加盐哈希与迭代参数，不存明文。
 

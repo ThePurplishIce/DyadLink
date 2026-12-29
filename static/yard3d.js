@@ -5,10 +5,55 @@
  * used in video calls. Clouds drift, the sun turns, trees sway, petals
  * fall, and Xiaoban waves hello on a loop.
  */
-import { THREE, GLTFLoader, VRMLoaderPlugin, VRMUtils } from "/app/static/avatar-vendor.js";
+import { THREE, GLTFLoader, VRMLoaderPlugin, VRMUtils } from "./avatar-vendor.js";
 
-const BASE = "/app/static/yard3d/";
+// Self-locating: this module lives inside the app static folder, so every
+// asset resolves against its own URL. That keeps the paths correct both at
+// the local server root and under Streamlit Community Cloud's "/~/+/"
+// mount prefix, where root-absolute "/app/static" hits an auth redirect.
+const BASE = new URL("yard3d/", import.meta.url).href;
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---- parent-page asset path patching ------------------------------------
+// CSS and inline styles in the Streamlit document reference static assets as
+// relative "app/static/..." paths. Locally those resolve fine, but Community
+// Cloud mounts the app under "/~/+/" — the document lives at the root, so
+// the relative references miss the mount prefix and hit an auth redirect.
+// This module knows the truth: its own URL carries the correct prefix, and
+// it lives directly inside the static folder. Rewrite every reference — now
+// and for every future rerun render — so fonts and illustrations load.
+const STATIC_BASE = new URL(".", import.meta.url).pathname;
+// The needles include the opening quote/prefix context so that an already-
+// patched reference ("/~/+/app/static/..." or "/app/static/...") no longer
+// matches — re-running the patcher on the same node must be a no-op.
+function patchStaticRefs(node) {
+  if (node.nodeType !== 1) return;
+  const fix = (text) =>
+    text
+      .split('url("app/static/').join(`url("${STATIC_BASE}`)
+      .split("url('app/static/").join(`url('${STATIC_BASE}`);
+  const fixStyle = (el) => {
+    if (el.textContent.includes("app/static/")) el.textContent = fix(el.textContent);
+  };
+  const fixInline = (el) => {
+    const st = el.getAttribute("style");
+    if (st && st.includes("app/static/")) el.setAttribute("style", fix(st));
+  };
+  if (node.tagName === "STYLE") fixStyle(node);
+  if (node.querySelectorAll) {
+    node.querySelectorAll("style").forEach(fixStyle);
+    node.querySelectorAll('[style*="app/static/"]').forEach(fixInline);
+    node.querySelectorAll('img[src^="app/static/"]').forEach((img) => {
+      img.src = `${STATIC_BASE}${img.getAttribute("src").slice("app/static/".length)}`;
+    });
+  }
+  if (node.getAttribute) fixInline(node);
+}
+patchStaticRefs(document.documentElement);
+new MutationObserver((mutations) => {
+  for (const m of mutations) m.addedNodes.forEach(patchStaticRefs);
+}).observe(document.documentElement, { childList: true, subtree: true });
+
 
 function boot() {
   if (window.__yard3dBooted) return;
@@ -243,7 +288,7 @@ function boot() {
   let vrmHead = 1.4;
   const vrmLoader = new GLTFLoader();
   vrmLoader.register((parser) => new VRMLoaderPlugin(parser));
-  vrmLoader.loadAsync("/app/static/avatar.vrm").then((g) => {
+  vrmLoader.loadAsync(new URL("avatar.vrm", import.meta.url).href).then((g) => {
     vrm = g.userData.vrm;
     VRMUtils.rotateVRM0(vrm);
     const box = new THREE.Box3().setFromObject(vrm.scene);

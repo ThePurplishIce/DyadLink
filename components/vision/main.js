@@ -1097,8 +1097,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
   // added cold-start seconds plus a supply-chain dependency. Local first,
   // CDN only as a fallback mirror.
   function visionAssetUrl(name) {
-    const root = new URL("./", document.baseURI || window.location.href);
-    return new URL(`app/static/vision/${name}`, root).href;
+    return `${dlMountPrefix()}/app/static/vision/${name}`;
   }
 
   async function importVision() {
@@ -2820,6 +2819,19 @@ function createSession(root, parentElement, cfg, setStateValue) {
 
 export default function DyadLinkVisionObserver(component) {
   const { data, parentElement } = component;
+  // Rewrite relative "app/static/..." references in this frame's styles so
+  // they carry the deployment mount prefix. Inside the component frame they
+  // otherwise resolve against the frame's own "/component/..." URL — wrong
+  // locally, and worse on Community Cloud where the app sits under "/~/+/".
+  const staticBase = `${dlMountPrefix()}/app/static/`;
+  for (const style of document.querySelectorAll("style")) {
+    if (!style.__dlStaticPatched && style.textContent.includes("app/static/")) {
+      style.textContent = style.textContent
+        .split('url("app/static/').join(`url("${staticBase}`)
+        .split("url('app/static/").join(`url('${staticBase}`);
+      style.__dlStaticPatched = true;
+    }
+  }
   const cfg = data && typeof data === "object" ? data : {};
   const root = parentElement.querySelector(".dlv");
   if (!root) return () => {};

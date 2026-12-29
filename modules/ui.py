@@ -21,15 +21,36 @@ def render_global_styles() -> None:
     components.html(
         """
         <script>
-        (function () {
+        (async function () {
           try {
             var doc = parent.document;
             if (doc.getElementById("yard3d-boot")) return;
+            // Community Cloud mounts the app under "/~/+/"; root-absolute
+            // "/app/static/..." bypasses that prefix and hits an auth redirect
+            // there, while locally the plain path is correct. Probe both and
+            // keep whichever really serves JavaScript.
+            var base = null;
+            var prefixes = ["/~/+", ""];
+            for (var i = 0; i < prefixes.length; i++) {
+              try {
+                var probe = await fetch(prefixes[i] + "/app/static/yard3d.js");
+                var ct = probe.headers.get("content-type") || "";
+                if (probe.ok && ct.indexOf("javascript") !== -1) {
+                  base = prefixes[i] + "/app/static/";
+                  break;
+                }
+              } catch (err) { /* cross-origin redirect — try next prefix */ }
+            }
+            if (!base) return;
+
             var tag = doc.createElement("script");
             tag.type = "module";
             tag.id = "yard3d-boot";
-            tag.src = "/app/static/yard3d.js";
+            tag.src = base + "yard3d.js";
             doc.body.appendChild(tag);
+
+            // yard3d.js itself patches the parent page's relative asset
+            // references once loaded (it persists; this iframe does not).
           } catch (err) { /* cross-origin or embedded context — no 3D yard */ }
         })();
         </script>

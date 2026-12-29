@@ -30,10 +30,12 @@
   };
 
   function asrBaseUrl() {
-    // Same trick as the avatar assets: resolve against the component
-    // document so Streamlit Cloud's mount prefix is preserved.
-    const root = new URL("./", document.baseURI || window.location.href);
-    return new URL("app/static/asr/", root).href;
+    // Same mount-prefix logic as the avatar assets: Community Cloud serves
+    // the app under "/~/+/" and plain "app/static" paths miss that prefix.
+    const path = (window.location && window.location.pathname) || "";
+    const i = path.indexOf("/component/");
+    const prefix = i >= 0 ? path.slice(0, i) : "";
+    return `${prefix}/app/static/asr/`;
   }
 
   function loadScript(src) {
