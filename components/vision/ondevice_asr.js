@@ -30,11 +30,18 @@
   };
 
   function asrBaseUrl() {
-    // Same mount-prefix logic as the avatar assets: Community Cloud serves
-    // the app under "/~/+/" and plain "app/static" paths miss that prefix.
+    // Same mount-prefix logic as the avatar assets: the srcdoc frame
+    // inherits document.baseURI from the app document, which carries the
+    // Community Cloud "/~/+" mount (empty prefix locally).
     const path = (window.location && window.location.pathname) || "";
-    const i = path.indexOf("/component/");
-    const prefix = i >= 0 ? path.slice(0, i) : "";
+    const ci = path.indexOf("/component/");
+    let prefix = "";
+    if (ci >= 0) {
+      prefix = path.slice(0, ci);
+    } else {
+      const base = (document.baseURI || "").replace(/^https?:\/\/[^/]+/, "");
+      prefix = base.replace(/\/+$/, "");
+    }
     return `${prefix}/app/static/asr/`;
   }
 

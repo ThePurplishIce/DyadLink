@@ -15,15 +15,19 @@
 //   setAnalyser(node)      — reply-audio analyser; drives lip-sync
 
 // Resolve app-static asset paths against the deployment mount prefix.
-// Community Cloud mounts the app under "/~/+/" and root-absolute or
-// component-relative "app/static" paths miss that prefix and hit an auth
-// redirect; locally the plain "/app/static" path is correct. The component
-// iframe URL always contains "/component/", so the prefix is whatever came
-// before it.
+// Community Cloud mounts the app under "/~/+/" and bare "app/static" paths
+// miss that prefix and hit an auth redirect. The components-v2 frame is a
+// srcdoc iframe, so its document.baseURI is inherited from the app document
+// itself — the most reliable carrier of the mount. Locally the base is "/"
+// and the prefix is empty; self-hosted baseUrlPath deployments resolve
+// correctly too. Real path-mounted frames ("/component/...") are handled
+// first for completeness.
 function dlMountPrefix() {
   const path = (window.location && window.location.pathname) || "";
-  const i = path.indexOf("/component/");
-  return i >= 0 ? path.slice(0, i) : "";
+  const ci = path.indexOf("/component/");
+  if (ci >= 0) return path.slice(0, ci);
+  const base = (document.baseURI || "").replace(/^https?:\/\/[^/]+/, "");
+  return base.replace(/\/+$/, "");
 }
 
 function avatarAssetUrl(base, name) {

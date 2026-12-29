@@ -310,7 +310,7 @@ function boot() {
   function animateVrm(t, dt) {
     if (!vrm) return;
     const T = t % 6;
-    const reset = ["leftUpperArm", "rightUpperArm", "leftLowerArm", "rightLowerArm", "spine", "head"];
+    const reset = ["leftUpperArm", "rightUpperArm", "leftLowerArm", "rightLowerArm", "rightHand", "spine", "head"];
     for (const n of reset) {
       const b = bone(n);
       if (b) b.rotation.set(0, 0, 0);
@@ -335,6 +335,9 @@ function boot() {
       const osc = Math.sin(2 * Math.PI * 2.2 * (T - 0.2));
       set("rightUpperArm", 0, 0, -1.2 + w * (0.65 + 0.12 * osc));
       set("rightLowerArm", 0, 0, -0.12 + w * (2.1 + 0.35 * osc));
+      // Curl the wrist outward so the open palm faces the viewer instead of
+      // edge-on; scaled by w so it blends in and out with the wave.
+      set("rightHand", 1.2 * w, 0, 0);
       if (head) head.rotation.z += w * 0.1;
     }
     let blink = 0;

@@ -2035,54 +2035,43 @@ def main() -> None:
         render_observation_panel()
 
     voice_clicked = video_clicked = False
+    sensor_ok = st.session_state.get("sensor_consent", False)
     with st.bottom:
-        with st.container(key="plus_menu"):
-            # The epoch key remounts the popover after a call starts, which
-            # is the only reliable way to make it close itself.
-            popover_epoch = st.session_state.get("plus_popover_epoch", 0)
-            with st.popover(
-                ":material/add:", key=f"plus_popover_{popover_epoch}", width="content"
-            ):
-                sensor_ok = st.session_state.get("sensor_consent", False)
-                if not sensor_ok:
-                    st.caption(tr("call_needs_sensor_consent"))
-                call_cols = st.columns(2, gap="small")
-                with call_cols[0]:
-                    voice_clicked = st.button(
-                        tr("voice_call_button"),
-                        key="voice_call_button",
-                        disabled=(not live_enabled) or not sensor_ok,
-                        help=(
-                            tr("call_needs_key") if not live_enabled
-                            else (None if sensor_ok else tr("call_needs_sensor_consent"))
-                        ),
-                        width="stretch",
-                    )
-                with call_cols[1]:
-                    video_clicked = st.button(
-                        tr("video_call_button"),
-                        key="video_call_button",
-                        disabled=not sensor_ok,
-                        help=None if sensor_ok else tr("call_needs_sensor_consent"),
-                        width="stretch",
-                    )
+        # Video and voice sit beside the text box as peers — no hidden menu.
+        # Each keyed wrapper becomes a flex child of the bottom row (see
+        # theme.py), ordered video first, then voice.
+        with st.container(key="video_call_btn"):
+            video_clicked = st.button(
+                f":material/videocam: {tr('video_call_short')}",
+                key="video_call_button",
+                disabled=not sensor_ok,
+                help=None if sensor_ok else tr("call_needs_sensor_consent"),
+                width="stretch",
+            )
+        with st.container(key="voice_call_btn"):
+            voice_clicked = st.button(
+                f":material/call: {tr('voice_call_short')}",
+                key="voice_call_button",
+                disabled=(not live_enabled) or not sensor_ok,
+                help=(
+                    tr("call_needs_key") if not live_enabled
+                    else (None if sensor_ok else tr("call_needs_sensor_consent"))
+                ),
+                width="stretch",
+            )
     voice_clicked = voice_clicked or hero_voice
     video_clicked = video_clicked or hero_video
     if not st.session_state.get("sensor_consent", False):
         voice_clicked = video_clicked = False
     if voice_clicked or video_clicked:
         # Fresh call session — drop any stale reply/capture flag so an old
-        # reply never replays inside the new frame. Bump the popover epoch
-        # so the plus menu remounts closed behind the opening call frame.
-        st.session_state["plus_popover_epoch"] = popover_epoch + 1
+        # reply never replays inside the new frame.
         st.session_state["call_kind"] = "voice" if voice_clicked else "video"
         st.session_state["vision_frame_open"] = True
         st.session_state.pop("call_reply", None)
         st.session_state.pop("vision_dialog_capture_done", None)
         if live_enabled:
             _prepare_call_greeting()
-        # The popover already rendered with the old epoch in this pass, so
-        # the remount-and-close only takes effect on a fresh run.
         st.rerun()
 
     is_voice_call = st.session_state.get("call_kind") == "voice"

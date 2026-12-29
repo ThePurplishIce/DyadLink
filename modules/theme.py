@@ -205,22 +205,30 @@ div[data-testid="stChatMessage"] img { width: 3.6rem !important; height: 3.6rem 
 div[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] p { font-size: 1.3rem; }
 div[data-testid="stChatMessage"] [data-testid="stCaptionContainer"] p { font-size: 0.9rem; }
 
-/* bottom bar: [ chat input ............ ( + ) ] */
+/* bottom bar: [ chat input ..... (视频) (语音) ] */
 [data-testid="stBottom"], [data-testid="stBottom"] > div { background: transparent !important; }
 [data-testid="stBottom"] > div { background: #569a3b !important; border-top: var(--edge); }
 [data-testid="stBottomBlockContainer"] { padding-top: 0.8rem !important; padding-bottom: 1.2rem !important; background: transparent !important; }
 [data-testid="stBottomBlockContainer"] { max-width: 900px; }
 [data-testid="stBottomBlockContainer"] > [data-testid="stVerticalBlock"] { display: flex !important; flex-direction: row !important; align-items: flex-end !important; gap: 0.6rem !important; flex-wrap: nowrap !important; }
-[data-testid="stBottomBlockContainer"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(.st-key-plus_menu) { flex: 0 0 auto !important; width: auto !important; }
+[data-testid="stBottomBlockContainer"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(.st-key-video_call_btn), [data-testid="stBottomBlockContainer"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(.st-key-voice_call_btn) { flex: 0 0 auto !important; width: auto !important; }
 [data-testid="stBottomBlockContainer"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has([data-testid="stChatInput"]) { flex: 1 1 auto !important; min-width: 0 !important; width: auto !important; }
 div[data-testid="stChatInput"] > div { background: var(--paper) !important; border: var(--edge) !important; border-radius: 26px !important; box-shadow: var(--lip); }
 div[data-testid="stChatInput"] div { background-color: transparent; }
 div[data-testid="stChatInput"] textarea { color: var(--ink) !important; font-size: 1.25rem !important; }
 div[data-testid="stChatInput"] textarea::placeholder { color: var(--muted) !important; }
-.st-key-plus_menu button[data-testid="stPopoverButton"] { width: 3.8rem !important; height: 3.8rem !important; padding: 0 !important; justify-content: center; border-radius: 50% !important; background: var(--sun) !important; border: 3px solid var(--sun-lip) !important; box-shadow: 0 5px 0 var(--sun-lip); }
-.st-key-plus_menu button[data-testid="stPopoverButton"] > div > div:last-child:not(:first-child) { display: none; }
-.st-key-plus_menu button[data-testid="stPopoverButton"] [data-testid="stIconMaterial"] { font-size: 2.2rem !important; margin: 0; }
-div[data-testid="stPopoverBody"] .stButton button { min-height: 4rem !important; }
+.st-key-video_call_btn .stButton button, .st-key-voice_call_btn .stButton button { height: 3.8rem !important; min-height: 3.8rem !important; padding: 0 1.15rem !important; border-radius: 24px !important; font-weight: 700; }
+.st-key-video_call_btn .stButton button { background: var(--sun) !important; border: 3px solid var(--sun-lip) !important; box-shadow: 0 5px 0 var(--sun-lip); color: var(--ink) !important; }
+.st-key-voice_call_btn .stButton button { background: var(--leaf) !important; border: 3px solid var(--leaf-lip, #2a6115) !important; box-shadow: 0 5px 0 var(--leaf-lip, #2a6115); color: #fff !important; }
+.st-key-video_call_btn .stButton button p, .st-key-voice_call_btn .stButton button p { font-size: 1.25rem !important; }
+.st-key-video_call_btn .stButton button:active, .st-key-voice_call_btn .stButton button:active { transform: translateY(4px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2); }
+@media (max-width: 760px) {
+  .st-key-video_call_btn .stButton button, .st-key-voice_call_btn .stButton button { padding: 0 0.55rem !important; height: 3.4rem !important; min-height: 3.4rem !important; }
+  .st-key-video_call_btn .stButton button p, .st-key-voice_call_btn .stButton button p { font-size: 1rem !important; }
+  [data-testid="stBottomBlockContainer"] > [data-testid="stVerticalBlock"] { gap: 0.35rem !important; }
+  [data-testid="stBottomBlockContainer"] { padding-left: 0.6rem !important; padding-right: 0.6rem !important; }
+  div[data-testid="stChatInput"] textarea { font-size: 1.05rem !important; }
+}
 .st-key-summary_button button { min-height: 3.8rem !important; }
 button[data-testid="stAudioInputActionButton"] { width: 3.8rem !important; height: 3.8rem !important; border-radius: 50% !important; background: var(--leaf) !important; color: #fff !important; border: none !important; }
 
