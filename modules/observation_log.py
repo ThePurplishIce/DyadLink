@@ -6,6 +6,7 @@ import streamlit as st
 
 from modules import baseline, session_store
 from modules.browser_history import current_token
+from modules.emotion_feed import render_emotion_feed
 from modules.i18n import tr
 from modules.text_features import merge_utterance_metrics
 
@@ -775,6 +776,9 @@ def _persist_notes(notes: list) -> None:
 def render_observation_panel() -> None:
     with st.container(border=True):
         st.markdown(f"### {tr('observation_title')}")
+        # Experimental emotion summary is an independent read-only section;
+        # it never feeds the legacy baseline, informant report or radar.
+        render_emotion_feed()
         _render_informant_report()
         has_speech = any(
             message.get("role") == "user"

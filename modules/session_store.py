@@ -174,6 +174,26 @@ def get_record(token: str) -> dict:
         conn.close()
 
 
+def mutate_record(token: str, fn):
+    """Atomically read-modify-write one token's whole record.
+
+    ``fn(record)`` runs inside the same ``BEGIN IMMEDIATE`` transaction as
+    ``_mutate``; its return value is handed back to the caller.  Preference
+    and emotion workers use this to apply a result only if the consent
+    switches / tombstones are still valid at commit time — a stale worker can
+    never resurrect cleared or revoked data.
+    """
+    if not token:
+        return None
+    outcome: dict[str, object] = {}
+
+    def apply(record: dict) -> None:
+        outcome["value"] = fn(record)
+
+    _mutate(token, apply)
+    return outcome.get("value")
+
+
 def set_consent(token: str) -> None:
     if not token:
         return
@@ -275,6 +295,27 @@ def save_settings(token: str, settings: dict) -> None:
         record["settings"] = clean
 
     _mutate(token, apply)
+
+
+def update_settings(token: str, updates: dict) -> dict:
+    """Atomically merge validated scalar settings without clobbering others."""
+    if not token or not isinstance(updates, dict):
+        return get_settings(token)
+    clean = {
+        str(key)[:40]: value
+        for key, value in updates.items()
+        if isinstance(value, (str, int, float, bool)) or value is None
+    }
+
+    def apply(record: dict) -> dict:
+        settings = record.get("settings")
+        if not isinstance(settings, dict):
+            settings = {}
+        settings.update(clean)
+        record["settings"] = settings
+        return settings
+
+    return mutate_record(token, apply) or {}
 
 
 def save_extra(token: str, key: str, value) -> None:
@@ -424,6 +465,28 @@ def merge_records(source_token: str, target_token: str) -> bool:
         if extras:
             merged["extras"] = extras
 
+        # Preference memory and emotion events are separate namespaces; merge
+        # them deterministically instead of letting the shallow extras merge
+        # pick one side.  Imported lazily to keep session_store dependency-free
+        # at module import time.
+        from modules import emotion_assessment, preferences
+
+        if isinstance(target.get(preferences.PROFILE_NAMESPACE), dict) or isinstance(
+            source.get(preferences.PROFILE_NAMESPACE), dict
+        ):
+            merged[preferences.PROFILE_NAMESPACE] = preferences.merge_profile_states(
+                target.get(preferences.PROFILE_NAMESPACE),
+                source.get(preferences.PROFILE_NAMESPACE),
+            )
+        for namespace in (
+            emotion_assessment.EMOTION_NAMESPACE,
+            emotion_assessment.DEMO_NAMESPACE,
+        ):
+            if isinstance(target.get(namespace), dict) or isinstance(source.get(namespace), dict):
+                merged[namespace] = emotion_assessment.merge_emotion_states(
+                    target.get(namespace), source.get(namespace), namespace=namespace
+                )
+
         conn.execute(
             "INSERT OR REPLACE INTO records (token, data, updated_at)"
             " VALUES (?, ?, ?)",
@@ -457,8 +520,52 @@ def clear_observational_data(token: str) -> None:
         return
 
     def apply(record: dict) -> None:
-        for key in ("messages", "captures", "feature_samples", "extras"):
+        for key in (
+            "messages",
+            "captures",
+            "feature_samples",
+            "extras",
+            "profile_v2",
+            "emotion_feed_v2",
+            "emotion_demo_v1",
+        ):
             record.pop(key, None)
+
+    _mutate(token, apply)
+
+
+def clear_companion_data(token: str) -> None:
+    """Clear conversation-derived preference/emotion memory, keeping settings."""
+    if not token:
+        return
+
+    def apply(record: dict) -> None:
+        for key in ("profile_v2", "emotion_feed_v2", "emotion_demo_v1"):
+            record.pop(key, None)
+
+    _mutate(token, apply)
+
+
+def clear_emotion_data(token: str, *, include_demo: bool = True) -> None:
+    """Delete derived emotion events (used when the emotion switch is off)."""
+    if not token:
+        return
+
+    def apply(record: dict) -> None:
+        record.pop("emotion_feed_v2", None)
+        if include_demo:
+            record.pop("emotion_demo_v1", None)
+
+    _mutate(token, apply)
+
+
+def clear_demo_data(token: str) -> None:
+    """Delete only the isolated demo emotion namespace."""
+    if not token:
+        return
+
+    def apply(record: dict) -> None:
+        record.pop("emotion_demo_v1", None)
 
     _mutate(token, apply)
 

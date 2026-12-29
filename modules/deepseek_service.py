@@ -12,6 +12,7 @@ from streamlit.errors import StreamlitSecretNotFoundError
 
 from modules import rate_limit
 from modules.emotion import EMPATHY_INSTRUCTION
+from modules.preferences import render_plan_block
 
 
 BASE_URL = "https://api.deepseek.com"
@@ -473,10 +474,11 @@ def generate_reply(
     response_language: str = "Traditional Chinese",
     empathy: bool = False,
     voice: bool = False,
+    personalization_plan: dict[str, object] | None = None,
 ) -> AssistantReply:
     _check_budget()
     request_messages, model = _build_reply_request(
-        messages, user_turns, response_language, empathy, voice
+        messages, user_turns, response_language, empathy, voice, personalization_plan
     )
     body = {
         "model": model,
@@ -538,6 +540,7 @@ def _build_reply_request(
     response_language: str,
     empathy: bool,
     voice: bool = False,
+    personalization_plan: dict[str, object] | None = None,
 ) -> tuple[list[dict[str, str]], str]:
     if (
         not messages
@@ -568,8 +571,15 @@ def _build_reply_request(
         )
     if empathy:
         instruction = f"{instruction}\n{EMPATHY_INSTRUCTION}"
+    # Personalisation is an isolated reference block AFTER the fixed rules,
+    # brevity and empathy instructions.  An absent/empty plan renders "" so
+    # existing requests stay byte-identical (and old tests keep passing).
+    plan_block = render_plan_block(personalization_plan)  # type: ignore[arg-type]
+    system_content = f"{SYSTEM_PROMPT}\n{instruction}"
+    if plan_block:
+        system_content = f"{system_content}\n\n{plan_block}"
     request_messages = [
-        {"role": "system", "content": f"{SYSTEM_PROMPT}\n{instruction}"},
+        {"role": "system", "content": system_content},
         *api_messages,
     ]
     model = os.getenv("DEEPSEEK_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
@@ -584,6 +594,7 @@ def generate_reply_stream(
     empathy: bool = False,
     meta: dict[str, int] | None = None,
     voice: bool = False,
+    personalization_plan: dict[str, object] | None = None,
 ):
     """Streaming variant of ``generate_reply`` — yields content deltas.
 
@@ -594,7 +605,7 @@ def generate_reply_stream(
     """
     _check_budget()
     request_messages, model = _build_reply_request(
-        messages, user_turns, response_language, empathy, voice
+        messages, user_turns, response_language, empathy, voice, personalization_plan
     )
     body = {
         "model": model,
