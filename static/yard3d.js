@@ -297,7 +297,7 @@ function boot() {
     const sc = target / h;
     vrm.scene.scale.setScalar(sc);
     vrm.scene.position.set(-1.35, 0, 0.6);
-    vrm.scene.rotation.y = Math.PI + 0.1;
+    vrm.scene.rotation.y = Math.PI + 0.1 + Math.PI / 12;
     vrm.scene.traverse((n) => { if (n.isMesh) n.castShadow = true; });
     scene.add(vrm.scene);
     vrmHead = (box.max.y - (box.max.y - box.min.y) * 0.18) * sc;
