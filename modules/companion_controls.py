@@ -41,8 +41,10 @@ _TEXT = {
         "wellbeing_help": "默认关闭。开启后只保存你选择的心情、精力、睡眠和咳嗽频次数字到伴知记录中，不进聊天、不发送给 AI。关闭时会删除这些记录；也可在观察面板中删除。",
         "wellbeing_family_report": "允许生成家庭周报",
         "wellbeing_family_report_help": "默认关闭。开启后可在本机下载最近 7 天的自述均值和咳嗽记录天数；不自动发送、不包含原始对话/音视频，也不是医疗结论。需要至少 3 天记录。",
-        "devmode": "实时面部分析",
-        "devmode_help": "默认关闭。开启后通话画面会叠加开发者面板：面部网格点位、头部姿态、眨眼、微笑等实时指标和推理帧率，以及占主导的面部动作单元名称。这些是表情线索，不是情绪或健康判断。分析仍全部在本机进行。",
+        "devmode": "开发者分析画面",
+        "slowspeech": "慢慢说模式",
+        "slowspeech_help": "开启后，说话中间停顿更久也不会被打断：等待静音的时间从 1.5 秒延长到 2.4 秒。适合想词需要更长时间的情况。",
+        "devmode_help": "默认关闭。只控制是否显示开发者叠加画面（面部网格点位、头部姿态、眨眼微笑等实时指标、推理帧率、面部动作单元名称），不影响分析本身：表情分析是陪伴功能的一部分，始终在本机进行、不上传视频。这些是表情线索，不是情绪或健康判断。",
     },
     "zh-Hant": {
         "heading": "偏好、情緒與自我記錄",
@@ -62,8 +64,10 @@ _TEXT = {
         "wellbeing_help": "預設關閉。開啟後只保存你選擇的心情、精力、睡眠和咳嗽頻次數字到伴知記錄中，不進聊天、不傳給 AI。關閉時會刪除這些記錄；也可在觀察面板中刪除。",
         "wellbeing_family_report": "允許產生家庭週報",
         "wellbeing_family_report_help": "預設關閉。開啟後可在本機下載最近 7 天的自述平均值與咳嗽記錄天數；不會自動傳送、不含原始對話/音影片，也不是醫療結論。至少需要 3 天記錄。",
-        "devmode": "實時面部分析",
-        "devmode_help": "預設關閉。開啟後通話畫面會疊加開發者面板：面部網格點位、頭部姿態、眨眼、微笑等實時指標和推理幀率，以及佔主導的面部動作單元名稱。這些是表情線索，不是情緒或健康判斷。分析仍全部在本機進行。",
+        "devmode": "開發者分析畫面",
+        "slowspeech": "慢慢說模式",
+        "slowspeech_help": "開啟後，說話中間停頓更久也不會被打斷：等待靜音的時間從 1.5 秒延長到 2.4 秒。適合想詞需要更長時間的情況。",
+        "devmode_help": "預設關閉。只控制是否顯示開發者疊加畫面（面部網格點位、頭部姿態、眨眼微笑等實時指標、推理幀率、面部動作單元名稱），不影響分析本身：表情分析是陪伴功能的一部分，始終在本機進行、不上傳影片。這些是表情線索，不是情緒或健康判斷。",
     },
     "en": {
         "heading": "Preferences, emotion & self-report",
@@ -83,8 +87,10 @@ _TEXT = {
         "wellbeing_help": "Off by default. When enabled, only your selected numeric ratings for mood, energy, sleep and cough frequency are saved with your DyadLink record; they are not added to chat or sent to AI. Turning it off deletes these records; you can also delete them from the observation panel.",
         "wellbeing_family_report": "Allow a family weekly report",
         "wellbeing_family_report_help": "Off by default. When enabled, you can download a local summary of the last 7 days' self-reported averages and cough-report days. It is never sent automatically, contains no raw chat/audio/video, and is not a medical conclusion. At least 3 days are needed.",
-        "devmode": "Live face analysis",
-        "devmode_help": "Off by default. When enabled, the call overlays a developer panel: the face-mesh points, live head pose, blink, smile and other meters, inference rate, and the dominant facial action units. These are expression cues, not emotion or health judgements. Analysis still runs entirely on this device.",
+        "devmode": "Developer analysis overlay",
+        "slowspeech": "Slow speech mode",
+        "slowspeech_help": "When on, longer mid-sentence pauses will not cut you off: the silence wait extends from 1.5 to 2.4 seconds. Helpful when finding words takes longer.",
+        "devmode_help": "Off by default. This only controls the developer overlay display (face-mesh points, live head pose, blink/smile meters, inference rate, dominant action units) — it does not start or stop analysis: expression analysis is part of the companion function, always runs on this device, and video is never uploaded. These are expression cues, not emotion or health judgements.",
     },
 }
 
@@ -115,6 +121,7 @@ def render_companion_controls() -> None:
             ("wellbeing_checkin_enabled", "wellbeing"),
             ("wellbeing_family_report_enabled", "wellbeing_family_report"),
             ("vision_dev_mode_enabled", "devmode"),
+            ("slow_speech_enabled", "slowspeech"),
         ):
             state_key = key
             if state_key not in st.session_state:
@@ -233,6 +240,11 @@ def render_companion_controls() -> None:
                 session_store.update_settings(
                     token,
                     {"wellbeing_family_report_enabled": new_value},
+                )
+            elif key == "slow_speech_enabled":
+                session_store.update_settings(
+                    token,
+                    {"slow_speech_enabled": new_value},
                 )
             elif key == "vision_dev_mode_enabled":
                 # Pure display preference — no data is created or deleted.

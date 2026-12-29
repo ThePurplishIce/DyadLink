@@ -410,12 +410,20 @@ function bytesToBase64(bytes) {
 // One live capture session per mounted `.dlv` root. Streamlit re-invokes the
 // component function whenever `data` changes; keeping session state on the
 // DOM node prevents camera/listener resets and duplicate handlers.
-function createSession(root, parentElement, cfg, setStateValue) {
+function createSession(root, parentElement, cfg, setStateValue, setTriggerValue) {
   let L = cfg.strings || {};
   const modelUrl = cfg.modelUrl || visionAssetUrl("face_landmarker.task");
   const callMode = cfg.mode === "call";
   const videoOn = cfg.video !== false; // false = voice-only call
   let personalChangeEnabled = cfg.personalChangeEnabled === true;
+  // Turn-end silence cutoff: word-finding pauses in elderly speech easily
+  // cross 1s, and cutting there loses exactly the content this app exists
+  // to observe. Slow-speech mode (settings) extends it further.
+  const vadCutoffMs = cfg.slowSpeech ? 2400 : 1500;
+  // Server-side transcription requires the user's explicit cloud-ASR
+  // consent. Without it the clips must never leave the device — the turn
+  // is dropped with an explanation instead of uploaded.
+  const cloudAsrOk = cfg.cloudAsrConsent !== false;
   const qualityCanvas = document.createElement("canvas");
   qualityCanvas.width = 32;
   qualityCanvas.height = 24;
@@ -1087,9 +1095,45 @@ function createSession(root, parentElement, cfg, setStateValue) {
     renderControls();
   }
 
-  function toggleCam() {
-    camOn = !camOn;
-    if (stream) stream.getVideoTracks().forEach((tr) => (tr.enabled = camOn));
+  async function toggleCam() {
+    if (!videoOn) return;
+    if (camOn) {
+      // Off means OFF: merely disabling the track keeps the camera hardware
+      // open and the indicator lamp lit. Stop and detach the tracks so the
+      // device is truly released.
+      camOn = false;
+      if (stream) {
+        stream.getVideoTracks().forEach((tr) => {
+          tr.enabled = false;
+          try { tr.stop(); } catch (err) { /* ignore */ }
+          try { stream.removeTrack(tr); } catch (err) { /* ignore */ }
+        });
+      }
+      if (video) video.srcObject = null;
+      renderControls();
+      return;
+    }
+    try {
+      const vs = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+        audio: false,
+      });
+      const track = vs.getVideoTracks()[0];
+      if (!track) throw new Error("no_video_track");
+      if (stream) {
+        stream.addTrack(track);
+        if (video) video.srcObject = stream;
+      } else if (video) {
+        video.srcObject = vs;
+      }
+      if (video) {
+        try { await video.play(); } catch (err) { /* ignore */ }
+      }
+      camOn = true;
+    } catch (err) {
+      console.warn("[dlv] camera re-acquire failed", err);
+      camOn = false;
+    }
     renderControls();
   }
 
@@ -1458,7 +1502,10 @@ function createSession(root, parentElement, cfg, setStateValue) {
       }
       if ((vad.awaitingReply || replyIncomplete) && t - lastPingTs > 200) {
         lastPingTs = t;
-        setStateValue("reply_ping", { ts: Date.now() });
+        // Trigger channel, not state: setStateValue re-serializes the whole
+        // component state on every call — with an utterance WAV in state
+        // each ping re-uploaded the full recording several times a second.
+        setTriggerValue("reply_ping", { ts: Date.now() });
       }
     }
   }
@@ -1598,13 +1645,17 @@ function createSession(root, parentElement, cfg, setStateValue) {
 
   function vadUpdate(rms, t, voice) {
     if (!pcmTapOk || !audioCtx || !running) return;
-    if (vad.awaitingReply) {
-      if (t - vad.awaitingSince > 45000) {
-        vad.awaitingReply = false;
-        replyIncomplete = false;
+    if (vad.awaitingReply && t - vad.awaitingSince > 45000) {
+      vad.awaitingReply = false;
+      replyIncomplete = false;
+      if (!turnQueue.length) {
+        setCaption(L.call_not_heard || "Sorry, I didn't catch that — please say it again");
       }
-      return;
+      flushTurnQueue();
     }
+    // No early return while awaitingReply: speech during the reply wait
+    // used to be dropped on the floor. The VAD keeps running and finished
+    // turns queue up, flushed once the reply cycle completes.
     if (replyAudio && !replyAudio.paused) {
       // Barge-in: sustained loud speech while the reply plays interrupts
       // it and falls through to normal VAD so the new utterance is caught.
@@ -1728,7 +1779,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
       } catch (err) { /* ignore */ }
     }
     const durS = (pcmTotal - vad.speechStartSample) / audioCtx.sampleRate;
-    if ((silenceMs >= 1000 && speechMs >= 350) || durS >= 30) {
+    if ((silenceMs >= vadCutoffMs && speechMs >= 350) || durS >= 30) {
       // Same gate at emission: don't upload noise clips to the ASR.
       if (voicedFrac >= 0.15) {
         console.log("[dlv] emitting, speechMs", speechMs, "voicedFrac", voicedFrac);
@@ -1795,7 +1846,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
       // The promise resolves while the silence window finishes; emit awaits it.
       vad.specPromise = asr.transcribe(f32);
       vad.specLocal = true;
-    } else {
+    } else if (cloudAsrOk) {
       // Server-ASR path: upload the clip NOW so server transcription runs
       // during the silence window too. The server caches it by ts and the
       // final emit references it instead of re-uploading.
@@ -1886,7 +1937,51 @@ function createSession(root, parentElement, cfg, setStateValue) {
     };
   }
 
+  // Trim a 16kHz PCM clip to the actual speech region: scan 25ms frames
+  // for energy above an adaptive floor, take the first/last active frame
+  // with a small margin. The VAD start can fire early on noise and the
+  // ring merge then pads the clip with many seconds of non-speech — every
+  // utterance was being recorded as ~19s with 92% "pauses".
+  function trimToSpeechRegion(pcm16, sampleRate) {
+    const frameLen = Math.floor(sampleRate * 0.025);
+    const hop = Math.floor(sampleRate * 0.0125);
+    if (!pcm16 || pcm16.length < frameLen * 4) return pcm16;
+    const nFrames = Math.floor((pcm16.length - frameLen) / hop);
+    if (nFrames < 4) return pcm16;
+    const rms = new Float32Array(nFrames);
+    for (let f = 0; f < nFrames; f++) {
+      const off = f * hop;
+      let sum = 0;
+      for (let i = 0; i < frameLen; i++) {
+        const v = pcm16[off + i] / 32768.0;
+        sum += v * v;
+      }
+      rms[f] = Math.sqrt(sum / frameLen);
+    }
+    const sorted = Array.from(rms).sort((a, b) => a - b);
+    const floor = Math.max(sorted[Math.floor(sorted.length * 0.2)] * 2.0, 0.006);
+    const active = (f) => rms[f] > floor;
+    let first = -1;
+    for (let f = 0; f < nFrames - 2; f++) {
+      if (active(f) && active(f + 1) && active(f + 2)) { first = f; break; }
+    }
+    if (first < 0) return pcm16;
+    let last = -1;
+    for (let f = nFrames - 1; f >= 2; f--) {
+      if (active(f) && active(f - 1) && active(f - 2)) { last = f; break; }
+    }
+    if (last < 0 || last <= first) return pcm16;
+    const marginFrames = Math.floor(0.3 / 0.0125);
+    const startFrame = Math.max(0, first - marginFrames);
+    const endFrame = Math.min(nFrames - 1, last + marginFrames);
+    const startSample = startFrame * hop;
+    const endSample = Math.min(pcm16.length, endFrame * hop + frameLen);
+    if (endSample - startSample < sampleRate * 0.3) return pcm16;
+    return pcm16.slice(startSample, endSample);
+  }
+
   function emitUtteranceInner() {
+    const preexistingWait = vad.awaitingReply;
     const trailingSilenceTicks = vad.silenceTicks;
     const voiceTicks = vad.voicedTicks + vad.unvoicedTicks;
     const periodicityRatio = voiceTicks ? vad.voicedTicks / voiceTicks : null;
@@ -1920,7 +2015,8 @@ function createSession(root, parentElement, cfg, setStateValue) {
     }
     const merged = mergePcmRange(startSample, endSample);
     if (!merged || merged.length < audioCtx.sampleRate * 0.35) return;
-    const pcm16 = resampleTo16k(merged, audioCtx.sampleRate);
+    let pcm16 = resampleTo16k(merged, audioCtx.sampleRate);
+    pcm16 = trimToSpeechRegion(pcm16, 16000);
     let vocal = null;
     try {
       vocal = analyzeVocalPcm16(pcm16, 16000);
@@ -1936,11 +2032,13 @@ function createSession(root, parentElement, cfg, setStateValue) {
     // device can't run the model — the clip goes to the server-side ASR
     // the user consented to. The two payloads are mutually exclusive:
     // {text} means the audio stayed here, {pcm} means it didn't.
-    const durMs = Math.round((merged.length / audioCtx.sampleRate) * 1000);
+    // Duration reflects the trimmed speech region, not the raw ring merge —
+    // otherwise every metric downstream inherits the padding.
+    const durMs = Math.round((pcm16.length / 16000) * 1000);
     const tsNow = Date.now();
     const sendServer = () => {
       const wav = encodeWavPcm16(pcm16, 16000);
-      setStateValue("utterance", {
+      emitPayload({
         pcm: bytesToBase64(wav),
         ts: tsNow,
         dur_ms: durMs,
@@ -1948,8 +2046,6 @@ function createSession(root, parentElement, cfg, setStateValue) {
         visual: turnFace || undefined,
       });
     };
-    vad.awaitingReply = true;
-    vad.awaitingSince = performance.now();
     const asr = window.DlvAsr;
     const sendLocal = (text) => {
       if (typeof text === "string" && !text.trim()) {
@@ -1958,7 +2054,10 @@ function createSession(root, parentElement, cfg, setStateValue) {
         // server attempt ASR on missing audio and reply with a confusing
         // service error. Treat it as a noise abort instead.
         console.log("[dlv] empty transcription, dropping noise turn");
-        vad.awaitingReply = false;
+        // Only release the wait when THIS turn owns it — clearing a prior
+        // turn's in-flight wait would strand its reply forever.
+        if (!preexistingWait) vad.awaitingReply = false;
+        flushTurnQueue();
         if (running) callCaption();
         return;
       }
@@ -1968,7 +2067,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
         sendServer();
         return;
       }
-      setStateValue("utterance", {
+      emitPayload({
         text: text,
         ts: tsNow,
         dur_ms: durMs,
@@ -1991,7 +2090,7 @@ function createSession(root, parentElement, cfg, setStateValue) {
       // The clip already went up mid-silence and server-side ASR is running
       // or done — reference it instead of uploading the same bytes again.
       const wavFinal = encodeWavPcm16(pcm16, 16000);
-      setStateValue("utterance", {
+      emitPayload({
         spec_ts: vad.specTs,
         pcm: bytesToBase64(wavFinal),
         ts: tsNow,
@@ -1999,9 +2098,17 @@ function createSession(root, parentElement, cfg, setStateValue) {
         vocal: vocal || undefined,
         visual: turnFace || undefined,
       });
-    } else {
+    } else if (cloudAsrOk) {
       if (asr && asr.state === "idle") asr.kickoff();
       sendServer();
+    } else {
+      // No on-device recognizer and no cloud consent: the audio stays here
+      // and the turn cannot be transcribed. Say so — silence reads as the
+      // app ignoring the user.
+      if (asr && asr.state === "idle") asr.kickoff();
+      vad.awaitingReply = false;
+      setCaption(L.cloud_asr_needed || "Cloud transcription is off — enable it in settings or wait for on-device recognition");
+      if (running) callCaption();
     }
     vad.specPromise = null;
     vad.specTs = 0;
@@ -2012,6 +2119,30 @@ function createSession(root, parentElement, cfg, setStateValue) {
     vad.speechStartTs = 0;
     console.log("[dlv] utterance sent", { durMs: durMs });
     setStatus(L.call_waiting || "Sent — waiting for reply…");
+  }
+
+  // Turns finished while a reply is still in flight queue up here and
+  // flush when the reply cycle completes — speech during the wait used to
+  // be dropped silently.
+  const turnQueue = [];
+  let lastClearedTurnTs = null;
+  function emitPayload(obj) {
+    if (vad.awaitingReply) {
+      turnQueue.push(obj);
+      setStatus(L.call_queued || "Heard you — one moment…");
+      return false;
+    }
+    vad.awaitingReply = true;
+    vad.awaitingSince = performance.now();
+    setStateValue("utterance", obj);
+    return true;
+  }
+  function flushTurnQueue() {
+    if (!turnQueue.length || vad.awaitingReply) return;
+    const obj = turnQueue.shift();
+    vad.awaitingReply = true;
+    vad.awaitingSince = performance.now();
+    setStateValue("utterance", obj);
   }
 
   // Voice privacy posture is dynamic: the on-device recognizer can become
@@ -2050,6 +2181,9 @@ function createSession(root, parentElement, cfg, setStateValue) {
     } else if (vad.awaitingReply) {
       setStatus(L.call_waiting || "Sent — waiting for reply…");
       setAvatarState("thinking");
+    } else if (!micOn) {
+      setStatus(L.call_muted_hint || "Microphone is off — tap the mic button to speak");
+      setAvatarState("listening");
     } else {
       setStatus(L.call_listening || "Listening — just speak");
       setAvatarState("listening");
@@ -2183,6 +2317,18 @@ function createSession(root, parentElement, cfg, setStateValue) {
     // Progressive turns reuse one reply id and push growing segment lists;
     // ``startIndex`` marks how many were already queued for this id.
     vad.awaitingReply = false;
+    // The reply's existence proves the server consumed this turn's audio.
+    // Blank the big payloads out of component state: every setStateValue
+    // re-sends the whole state object, so keeping the WAV there re-uploads
+    // the recording with each later state change.
+    if (lastClearedTurnTs !== reply.id) {
+      lastClearedTurnTs = reply.id;
+      try {
+        setStateValue("utterance", { ts: reply.id, acked: 1 });
+        setStateValue("spec_utterance", { ts: 0, acked: 1 });
+      } catch (err) { /* cosmetic */ }
+    }
+    flushTurnQueue();
     replyIncomplete = !reply.done;
     let txt = reply.text || "";
     if (txt.length > 600) txt = `${txt.slice(0, 597)}…`;
@@ -2867,7 +3013,7 @@ export default function DyadLinkVisionObserver(component) {
     existing.update(cfg);
     return existing.cleanup;
   }
-  const session = createSession(root, parentElement, cfg, component.setStateValue);
+  const session = createSession(root, parentElement, cfg, component.setStateValue, component.setTriggerValue || component.setStateValue);
   root.__dlvSession = session;
   // Process the initial payload too: the opening greeting rides along with
   // the first render, and update() only runs by itself on later data pushes.

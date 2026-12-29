@@ -99,6 +99,7 @@ def render_required_consent() -> None:
         st.session_state[CONSENT_SESSION_KEY] = True
         settings = session_store.get_settings(current_token())
         st.session_state["sensor_consent"] = bool(settings.get("sensor_consent", False))
+        st.session_state["cloud_asr_consent"] = bool(settings.get("cloud_asr_consent", False))
         return
 
     with st.container(key="consent_panel"):
@@ -125,6 +126,10 @@ def render_required_consent() -> None:
             tr("consent_check_sensor"), key="consent_check_sensor", value=False
         )
         st.session_state["sensor_consent"] = bool(sensor_consent)
+        cloud_asr_consent = st.checkbox(
+            tr("consent_check_cloud_asr"), key="consent_check_cloud_asr", value=False
+        )
+        st.session_state["cloud_asr_consent"] = bool(cloud_asr_consent)
         agree_column, decline_column = st.columns(2, gap="medium")
         with agree_column:
             agree = st.button(
@@ -147,6 +152,7 @@ def render_required_consent() -> None:
         token = current_token()
         settings = session_store.get_settings(token)
         settings["sensor_consent"] = bool(sensor_consent)
+        settings["cloud_asr_consent"] = bool(cloud_asr_consent)
         session_store.save_settings(token, settings)
         st.session_state[CONSENT_SESSION_KEY] = True
         st.session_state[CONSENT_TERMINATED_KEY] = False
@@ -180,6 +186,24 @@ def render_consent_controls() -> None:
             token = current_token()
             settings = session_store.get_settings(token)
             settings["sensor_consent"] = sensor_new
+            session_store.save_settings(token, settings)
+            st.rerun()
+        if "cloud_asr_consent" not in st.session_state:
+            st.session_state["cloud_asr_consent"] = bool(
+                session_store.get_settings(current_token()).get("cloud_asr_consent", False)
+            )
+        cloud_now = bool(st.session_state.get("cloud_asr_consent", False))
+        cloud_new = st.toggle(
+            tr("cloud_asr_toggle"),
+            value=cloud_now,
+            key="cloud_asr_consent_toggle",
+            help=tr("cloud_asr_toggle_help"),
+        )
+        if cloud_new != cloud_now:
+            st.session_state["cloud_asr_consent"] = cloud_new
+            token = current_token()
+            settings = session_store.get_settings(token)
+            settings["cloud_asr_consent"] = cloud_new
             session_store.save_settings(token, settings)
             st.rerun()
         if "tts_autoplay" not in st.session_state:

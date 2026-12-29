@@ -1516,8 +1516,9 @@ def _handle_call_utterance(
     # silence crosses 500ms — before the turn-end cutoff — so server-side
     # transcription overlaps the remaining silence window. Start ASR on the
     # voice pool; the final utterance event claims the result by ts.
+    cloud_asr_ok = bool(st.session_state.get("cloud_asr_consent", False))
     if hasattr(res, "get"):
-        spec = res.get("spec_utterance")
+        spec = res.get("spec_utterance") if cloud_asr_ok else None
         if isinstance(spec, dict):
             spec_ts = spec.get("ts")
             spec_pcm = spec.get("pcm")
@@ -1565,6 +1566,12 @@ def _handle_call_utterance(
 
     audio_bytes = b""
     spec_entry = None
+    if local_text is None and not cloud_asr_ok:
+        # The clip must not be transcribed without the explicit cloud-ASR
+        # consent — the server refuses even though the client also gates
+        # the upload. Tell the user how to proceed instead of failing silent.
+        _reply(tr("cloud_asr_needed"))
+        return
     if local_text is None:
         pcm_b64 = utterance.get("pcm")
         spec_ref = utterance.get("spec_ts")
@@ -1855,6 +1862,10 @@ def _vision_dialog_body() -> None:
         mode="call",
         video=not voice_only,
         call_reply=st.session_state.get("call_reply"),
+        cloud_asr_consent=bool(st.session_state.get("cloud_asr_consent", False)),
+        slow_speech=bool(
+            session_store.get_settings(current_token()).get("slow_speech_enabled")
+        ),
         personal_change_enabled=personal_change_enabled,
         dev_mode=bool(
             session_store.get_settings(current_token()).get("vision_dev_mode_enabled")
@@ -2089,7 +2100,7 @@ def main() -> None:
         tr("chat_placeholder"),
         key="conversation_input",
         max_chars=1500,
-        accept_audio=True,
+        accept_audio=bool(st.session_state.get("sensor_consent", False)),
     )
 
     typed_text = ""
@@ -2101,6 +2112,13 @@ def main() -> None:
         elif isinstance(submission, str):
             typed_text = submission
 
+    if audio_file is not None and not st.session_state.get("sensor_consent", False):
+        # Mic permission is off: the input must not even render the mic, and
+        # a crafted or stale submission is rejected here as well.
+        audio_file = None
+    if audio_file is not None and not st.session_state.get("cloud_asr_consent", False):
+        st.warning(tr("cloud_asr_needed"))
+        audio_file = None
     if audio_file is not None:
         # Voice message straight from the chat input — no camera, no call
         # dialog. Transcribed by the same ASR, then routed through the exact

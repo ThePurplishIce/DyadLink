@@ -40,6 +40,21 @@ def render_global_styles() -> None:
               tag.src = (i === 0 ? "/~/+/app/static/yard3d.js" : "/app/static/yard3d.js");
               doc.body.appendChild(tag);
             });
+            // Help icons must not flip the switch they sit on: Streamlit
+            // renders the "?" inside the widget label, so clicking it for an
+            // explanation also toggles the control. Swallow those clicks in
+            // the capture phase — the hover tooltip still works. Guarded so
+            // reinjection never double-registers.
+            if (!doc.__dlTooltipGuard) {
+              doc.__dlTooltipGuard = true;
+              doc.addEventListener("click", function (ev) {
+                var el = ev.target && ev.target.closest ? ev.target.closest('[data-testid="stTooltipIcon"]') : null;
+                if (el) {
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                }
+              }, true);
+            }
           } catch (err) { /* cross-origin or embedded context — no 3D yard */ }
         })();
         </script>

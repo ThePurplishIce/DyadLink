@@ -419,7 +419,17 @@ def _vocal_samples() -> list[dict[str, float]]:
     ]
 
 
+# Speech/vision metric displays stay hidden until validated against a
+# static-photo null reference and real video. The 2026-12 test report showed
+# systematic false readings (nod rates from a still photo, 19s durations for
+# 2s utterances); family-facing numbers must not false-alarm. Flip to True
+# only after the validation harness passes.
+_METRICS_DISPLAY_VALIDATED = False
+
+
 def _render_speech_metrics() -> None:
+    if not _METRICS_DISPLAY_VALIDATED:
+        return
     samples = [
         message["speech_cpm"]
         for message in st.session_state.get("chat_messages", [])
@@ -435,7 +445,7 @@ def _render_speech_metrics() -> None:
     if samples:
         latest = samples[-1]
         st.caption(tr("speech_rate", rate=latest))
-        if len(samples) >= 2:
+        if len(samples) >= 8:
             baseline = sum(samples[:-1]) / (len(samples) - 1)
             if baseline > 0:
                 pct = round((latest - baseline) / baseline * 100)
@@ -457,7 +467,7 @@ def _render_speech_metrics() -> None:
         )
         if latest.get("f0_sd_st", 0) > 0:
             st.caption(tr("speech_pitch", sd=latest["f0_sd_st"]))
-        if len(vocals) >= 2:
+        if len(vocals) >= 8:
             base_sil = [v.get("silence_ratio", 0) for v in vocals[:-1]]
             base_sil = [v for v in base_sil if v]
             if base_sil:
@@ -505,6 +515,8 @@ def _feature_card(feature: str, value: float, zinfo: dict) -> str:
 
 
 def _render_vision_metrics() -> None:
+    if not _METRICS_DISPLAY_VALIDATED:
+        return
     captures = st.session_state.get("vision_captures") or []
     if not captures:
         return

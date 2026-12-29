@@ -298,7 +298,7 @@ _VISION_CSS = """
 /* ---- phones: analysis collapses into a bottom drawer ---- */
 @media (max-width: 760px) {
   .dlv { overflow: hidden; }
-  .dlv-controlbar { gap: 0.35rem; padding: 0.55rem 0.7rem 0.4rem; max-width: 100%; }
+  .dlv-controlbar { gap: 0.35rem; padding: 0.55rem 3.6rem 2.1rem 0.7rem; max-width: 100%; }
   .dlv-ctl { width: 3.5rem; }
   .dlv-panels { grid-template-columns: 1fr; }
   .dlv-avatar-tile { aspect-ratio: 4 / 5; flex: none; }
@@ -333,7 +333,7 @@ _VISION_CSS = """
 
 /* ---- game skin: a big companion, a small self view, large round keys.
         Technical read-outs stay in the DOM but are not shown. ---- */
-.dlv-panel-h, .dlv-meters, .dlv-mesh, .dlv-voicepath, .dlv-pause { display: none; }
+.dlv-panel-h, .dlv-meters, .dlv-mesh, .dlv-pause { display: none; }
 /* developer mode: bring the technical read-outs back. The meters stay
    hidden in voice-only calls — there is no camera to measure. */
 .dlv.dev .dlv-panel-h { display: flex; }
@@ -505,6 +505,10 @@ def _component_strings() -> dict[str, str]:
         "call_listening": tr("call_listening"),
         "call_waiting": tr("call_waiting"),
         "call_speaking": tr("call_speaking"),
+        "call_muted_hint": tr("call_muted_hint"),
+        "call_queued": tr("call_queued"),
+        "call_not_heard": tr("call_not_heard"),
+        "cloud_asr_needed": tr("cloud_asr_needed"),
         "call_error": tr("call_error"),
         "call_peer_name": tr("call_peer_name"),
         "call_connecting": tr("call_connecting"),
@@ -568,6 +572,8 @@ def mount_vision_observer(
     video: bool = True,
     personal_change_enabled: bool = False,
     dev_mode: bool = False,
+    slow_speech: bool = False,
+    cloud_asr_consent: bool = True,
 ):
     """Mount the observation component and return its ``ComponentResult``.
 
@@ -590,6 +596,8 @@ def mount_vision_observer(
             "avatarBase": _avatar_base(),
             "video": video,
             "personalChangeEnabled": bool(personal_change_enabled),
+            "slowSpeech": bool(slow_speech),
+            "cloudAsrConsent": bool(cloud_asr_consent),
             "devMode": bool(dev_mode),
         },
         width="stretch",
