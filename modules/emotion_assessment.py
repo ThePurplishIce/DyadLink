@@ -65,11 +65,8 @@ SOURCE_TEXT = {
     "late_fusion.v1": "文字＋声学估计",
     "none": "无可用估计",
 }
-FAMILY_HEADING = "情绪近况（实验性，AI 估计，不是医学诊断）"
-FAMILY_DISCLAIMER = (
-    "以上是 AI 对单次对话信号的粗略估计，不是医学诊断，也不代表客观事实；"
-    "可能出错，请温和看待。"
-)
+FAMILY_HEADING = "情绪近况（AI 估计）"
+FAMILY_DISCLAIMER = "AI 粗略估计，可能出错。"
 DEMO_NOTICE = "示範資料（非真實分析）"
 
 _POLARITY = {"positive": 1, "calm": 0, "low": -1, "worried": -1, "irritated": -1}

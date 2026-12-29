@@ -180,7 +180,6 @@ def test_wellbeing_ui_strings_exist_in_all_languages() -> None:
         "family_portal_invite_button",
         "family_portal_redeem_button",
         "family_portal_revoke",
-        "family_portal_safety_note",
     }
     for language, strings in _TEXT.items():
         assert required <= strings.keys(), language

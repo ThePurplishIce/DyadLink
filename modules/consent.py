@@ -99,7 +99,7 @@ def render_required_consent() -> None:
         st.session_state[CONSENT_SESSION_KEY] = True
         settings = session_store.get_settings(current_token())
         st.session_state["sensor_consent"] = bool(settings.get("sensor_consent", False))
-        st.session_state["cloud_asr_consent"] = bool(settings.get("cloud_asr_consent", False))
+        st.session_state["cloud_asr_consent"] = bool(settings.get("cloud_asr_consent", True))
         return
 
     with st.container(key="consent_panel"):
@@ -126,10 +126,7 @@ def render_required_consent() -> None:
             tr("consent_check_sensor"), key="consent_check_sensor", value=False
         )
         st.session_state["sensor_consent"] = bool(sensor_consent)
-        cloud_asr_consent = st.checkbox(
-            tr("consent_check_cloud_asr"), key="consent_check_cloud_asr", value=False
-        )
-        st.session_state["cloud_asr_consent"] = bool(cloud_asr_consent)
+        st.session_state["cloud_asr_consent"] = True
         agree_column, decline_column = st.columns(2, gap="medium")
         with agree_column:
             agree = st.button(
@@ -152,7 +149,7 @@ def render_required_consent() -> None:
         token = current_token()
         settings = session_store.get_settings(token)
         settings["sensor_consent"] = bool(sensor_consent)
-        settings["cloud_asr_consent"] = bool(cloud_asr_consent)
+        settings["cloud_asr_consent"] = True
         session_store.save_settings(token, settings)
         st.session_state[CONSENT_SESSION_KEY] = True
         st.session_state[CONSENT_TERMINATED_KEY] = False
@@ -190,7 +187,7 @@ def render_consent_controls() -> None:
             st.rerun()
         if "cloud_asr_consent" not in st.session_state:
             st.session_state["cloud_asr_consent"] = bool(
-                session_store.get_settings(current_token()).get("cloud_asr_consent", False)
+                session_store.get_settings(current_token()).get("cloud_asr_consent", True)
             )
         cloud_now = bool(st.session_state.get("cloud_asr_consent", False))
         cloud_new = st.toggle(

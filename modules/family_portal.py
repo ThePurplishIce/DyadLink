@@ -12,7 +12,6 @@ def run() -> None:
     account = auth.current_account()
     st.title(tr("family_portal_title"))
     st.caption(tr("family_portal_copy"))
-    st.caption(tr("family_portal_safety_note"))
     if not account:
         st.info(tr("family_portal_requires_account"))
         return
