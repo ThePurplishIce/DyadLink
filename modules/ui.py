@@ -129,8 +129,9 @@ def toggle_with_help(label: str, *, value: bool, key: str, help_text: str | None
         )
     with help_col:
         if help_text:
-            with st.popover("?", width="content"):
-                st.write(help_text)
+            with st.container(key=f"helpmark_{key}"):
+                with st.popover("?", width="content"):
+                    st.write(help_text)
     return result
 
 

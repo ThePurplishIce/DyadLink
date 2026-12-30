@@ -153,6 +153,48 @@ div[data-testid="stPopoverBody"] {
   background: var(--cream) !important; border: var(--edge) !important; border-radius: 22px !important;
 }
 
+/* Help "?" marks read as plain text, not buttons — the click target still
+   opens the explanation popover, but nothing about it invites a "press". */
+[class*="st-key-helpmark_"] {
+  display: flex; justify-content: center; align-items: center;
+}
+[class*="st-key-helpmark_"] [data-testid="stPopover"] > div {
+  display: flex; justify-content: center;
+}
+[class*="st-key-helpmark_"] button[data-testid="stPopoverButton"] {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+  padding: 0.35rem 0.7rem !important;
+  margin: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  min-width: 2.2rem !important;
+  width: auto !important;
+  color: var(--ink) !important;
+  opacity: 0.65;
+  font-weight: 800 !important;
+  font-size: 1.1rem !important;
+  line-height: 1 !important;
+}
+[class*="st-key-helpmark_"] button[data-testid="stPopoverButton"]:hover,
+[class*="st-key-helpmark_"] button[data-testid="stPopoverButton"]:focus,
+[class*="st-key-helpmark_"] button[data-testid="stPopoverButton"]:focus-visible,
+[class*="st-key-helpmark_"] button[data-testid="stPopoverButton"]:active {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: var(--ink) !important;
+  opacity: 1;
+}
+[class*="st-key-helpmark_"] button[data-testid="stPopoverButton"] div[aria-hidden="true"] {
+  display: none !important;
+}
+[class*="st-key-helpmark_"] button[data-testid="stPopoverButton"] p {
+  margin: 0 !important; font-weight: 800; font-size: 1.1rem;
+}
+
 /* ---------- home: the yard ---------- */
 .bz-friendspace { display: block; margin: 0 auto; height: min(63vh, 34rem); }
 @keyframes bz-bob { 50% { transform: translateY(-9px); } }

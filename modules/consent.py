@@ -200,6 +200,28 @@ def render_required_consent() -> None:
 
     with st.container(key="consent_panel"):
         render_language_selector(in_sidebar=False)
+        # Language is not location: hotline and gas-emergency numbers follow
+        # this explicit choice, not the interface language.
+        region_ids = ("cn", "hk", "other")
+        inferred = _infer_region_from_ip() or {"zh-CN": "cn", "yue": "hk"}.get(
+            st.session_state.get("speech_language", "zh-CN"), "other"
+        )
+        # Follow the language inference until the visitor deliberately picks
+        # a different region: if the current selection still equals what was
+        # inferred last time, the selector is "untouched" and re-infers.
+        prev_inferred = st.session_state.get("_region_inferred")
+        widget_val = st.session_state.get("consent_region_select")
+        if widget_val not in region_ids or widget_val == prev_inferred:
+            st.session_state["consent_region_select"] = inferred
+        st.session_state["_region_inferred"] = inferred
+        region_choice = st.selectbox(
+            tr("region_label"),
+            options=region_ids,
+            format_func=lambda rid: tr(f"region_{rid}"),
+            key="consent_region_select",
+            help=tr("region_help"),
+        )
+        st.session_state["user_region"] = region_choice
         render_brand(tr("consent_brand"))
         st.markdown(
             f'<h1 class="consent-title">{tr("consent_title")}</h1>'
@@ -226,28 +248,6 @@ def render_required_consent() -> None:
         )
         st.session_state["sensor_consent"] = bool(sensor_consent)
         st.session_state["cloud_asr_consent"] = bool(data_consent)
-        # Language is not location: hotline and gas-emergency numbers follow
-        # this explicit choice, not the interface language.
-        region_ids = ("cn", "hk", "other")
-        inferred = _infer_region_from_ip() or {"zh-CN": "cn", "yue": "hk"}.get(
-            st.session_state.get("speech_language", "zh-CN"), "other"
-        )
-        # Follow the language inference until the visitor deliberately picks
-        # a different region: if the current selection still equals what was
-        # inferred last time, the selector is "untouched" and re-infers.
-        prev_inferred = st.session_state.get("_region_inferred")
-        widget_val = st.session_state.get("consent_region_select")
-        if widget_val not in region_ids or widget_val == prev_inferred:
-            st.session_state["consent_region_select"] = inferred
-        st.session_state["_region_inferred"] = inferred
-        region_choice = st.selectbox(
-            tr("region_label"),
-            options=region_ids,
-            format_func=lambda rid: tr(f"region_{rid}"),
-            key="consent_region_select",
-            help=tr("region_help"),
-        )
-        st.session_state["user_region"] = region_choice
         agree_column, decline_column = st.columns(2, gap="medium")
         with agree_column:
             agree = st.button(
