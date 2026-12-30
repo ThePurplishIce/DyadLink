@@ -12,6 +12,15 @@ from modules.theme import CONTRAST_CSS, GLOBAL_CSS
 _A11Y_SCALES = (1.0, 1.15, 1.3, 1.5)
 
 
+def _yard3d_version() -> str:
+    try:
+        import os
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static", "yard3d.js")
+        return str(int(os.path.getmtime(path)))
+    except OSError:
+        return "0"
+
+
 def render_global_styles() -> None:
     st.markdown(f"<style>{GLOBAL_CSS}</style>", unsafe_allow_html=True)
     # Boot the 3D companion yard in the parent page. The component iframe is
@@ -37,7 +46,7 @@ def render_global_styles() -> None:
               var tag = doc.createElement("script");
               tag.type = "module";
               tag.id = id;
-              tag.src = (i === 0 ? "/~/+/app/static/yard3d.js" : "/app/static/yard3d.js");
+              tag.src = (i === 0 ? "/~/+/app/static/yard3d.js" : "/app/static/yard3d.js") + "?v=YARD3D_VERSION";
               doc.body.appendChild(tag);
             });
             // Help icons must not flip the switch they sit on: Streamlit
@@ -58,7 +67,7 @@ def render_global_styles() -> None:
           } catch (err) { /* cross-origin or embedded context — no 3D yard */ }
         })();
         </script>
-        """,
+        """.replace("YARD3D_VERSION", _yard3d_version()),
         height=0,
     )
 

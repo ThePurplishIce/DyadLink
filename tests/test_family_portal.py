@@ -26,12 +26,9 @@ def test_family_portal_offers_inline_login_when_signed_out(stores):
         next(
             b for b in app.button if b.key == "accept_external_processing"
         ).click().run(timeout=30)
-        # navigate to the family page
-        family_link = next(
-            link for link in app.page_link if "family" in (link.label or "").lower()
-            or "家" in (link.label or "")
-        )
-        family_link.click().run(timeout=30)
+        # navigate to the family page — page_link.click() is not supported
+        # by AppTest; st.navigation pages switch by path instead
+        app.switch_page("modules/family_portal.py").run(timeout=30)
         # the inline form must be present with namespaced keys, alongside the
         # sidebar form — no duplicate-key crash
         assert not app.exception

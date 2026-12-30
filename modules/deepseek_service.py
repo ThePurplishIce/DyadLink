@@ -581,7 +581,7 @@ def _build_reply_request(
     consecutive_questions = 0
     for message in reversed(api_messages):
         if message.get("role") != "assistant":
-            break
+            continue  # user turns sit between replies; skip them
         if str(message.get("content") or "").rstrip().endswith(("?", "？")):
             consecutive_questions += 1
         else:

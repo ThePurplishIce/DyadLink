@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>body{margin:0;overflow:hidden}</style>
+<script>
+window.__errlog = [];
+window.addEventListener('error', e => window.__errlog.push((e.message||'') + ' @ ' + (e.filename||'') + ':' + (e.lineno||'')));
+window.addEventListener('unhandledrejection', e => window.__errlog.push('rej: ' + (e.reason && e.reason.message || e.reason)));
+const ce = console.error.bind(console);
+console.error = (...a) => { window.__errlog.push('console.error: ' + a.map(String).join(' ').slice(0, 400)); ce(...a); };
+</script></head>
+<body><script type="module">
+import('./yard3d.js?v=' + Date.now()).catch(e => window.__errlog.push('import: ' + e.message + '\n' + (e.stack||'').slice(0,500)));
+</script></body></html>
