@@ -86,6 +86,8 @@ button[data-testid="stExpandSidebarButton"]::after { font: 800 1.15rem var(--fon
   transform: translateX(-50%);
   width: max-content !important; max-width: calc(100vw - 17rem);
   flex-wrap: nowrap !important; gap: 0.5rem !important;
+  background: var(--cream); border: var(--edge); border-radius: 999px;
+  padding: 0.35rem 0.45rem; box-shadow: var(--lip);
 }
 .st-key-dock > div { width: auto !important; }
 .st-key-dock a {
@@ -231,7 +233,14 @@ div[data-testid="stChatInput"] textarea::placeholder { color: var(--muted) !impo
   div[data-testid="stChatInput"] textarea { font-size: 1.05rem !important; }
 }
 .st-key-summary_button button { min-height: 3.8rem !important; }
-.st-key-history_clear_yes button { background: #b3261e !important; border-color: #861d17 !important; color: #fff !important; }
+.st-key-history_clear_yes button,
+[class*="st-key-history_del_yes_"] .stButton button,
+.st-key-obs_delete_yes .stButton button,
+[class*="st-key-obs_delete_yes"] button {
+  background: #b3261e !important; border-color: #861d17 !important; color: #fff !important;
+  box-shadow: 0 5px 0 #861d17 !important;
+}
+[class*="st-key-history_del_yes_"] .stButton button *, .st-key-obs_delete_yes button * { color: #fff !important; }
 button[data-testid="stAudioInputActionButton"] { width: 3.8rem !important; height: 3.8rem !important; border-radius: 50% !important; background: var(--leaf) !important; color: #fff !important; border: none !important; }
 
 /* ---------- notebook drawer ---------- */
@@ -253,10 +262,43 @@ body:has(.obs-open-marker) .st-key-obs_drawer_btn { right: var(--drawer-w); z-in
 .st-key-consent_panel [data-testid="stCheckbox"]:has(input:checked) { border-color: var(--leaf); background: #e3f4d6; }
 .st-key-consent_panel .stButton button { min-height: 4rem !important; }
 .st-key-consent_panel .stButton button p { font-size: 1.35rem !important; }
+/* The consent card must never outgrow the screen: it scrolls internally and
+   the agree/exit row stays pinned at the bottom of the visible area. */
+.stMainBlockContainer:has(.st-key-consent_panel) {
+  max-height: calc(100dvh - 3.2rem);
+  overflow-y: auto;
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+.st-key-consent_panel [data-testid="stHorizontalBlock"]:has(.st-key-accept_external_processing) {
+  position: sticky; bottom: 0; z-index: 20;
+  background: var(--cream); padding: 0.6rem 0 0.8rem; margin: 0 -0.2rem;
+  border-top: 3px solid rgba(138, 90, 52, 0.35);
+}
+.st-key-consent_panel::before { height: 3.4rem; }
+@media (max-height: 860px) {
+  .st-key-consent_panel::before { display: none; }
+  .st-key-consent_panel p, .st-key-consent_panel li, .st-key-consent_panel label p { font-size: 1rem !important; line-height: 1.42 !important; }
+  .st-key-consent_panel ul { margin-block: 0.2rem !important; padding-left: 1.2rem !important; }
+  .consent-title { font-size: 1.5rem; margin-bottom: 0.15rem; }
+  .st-key-consent_panel [data-testid="stCheckbox"] { padding: 0.3rem 0.7rem; margin: 0.15rem 0; }
+  .st-key-consent_panel .stButton button { min-height: 3rem !important; }
+  .st-key-consent_panel [data-testid="stElementContainer"] { margin-block: 0 !important; }
+  .stMainBlockContainer:has(.st-key-consent_panel) {
+    max-height: calc(100dvh - 1.2rem);
+    padding: 0.8rem 1.4rem 1rem;
+    margin-top: 0.6rem;
+  }
+}
+@media (max-width: 640px) {
+  .stMainBlockContainer:has(.st-key-consent_panel) { max-height: calc(100dvh - 1rem); margin: 0.3rem 0.2rem; }
+  /* keep the action row clear of the Streamlit hosted-app badge */
+  .st-key-consent_panel [data-testid="stHorizontalBlock"]:has(.st-key-accept_external_processing) { padding-right: 4.5rem; }
+}
 
 @media (max-width: 900px) {
   header[data-testid="stHeader"] { height: 9.4rem; }
-  .st-key-dock { top: 5rem; left: 0.3rem; right: 0.3rem; transform: none; max-width: none; width: auto !important; justify-content: center; }
+  .st-key-dock { top: 5rem; left: 0.3rem; right: 0.3rem; transform: none; max-width: none; width: auto !important; justify-content: center; border-radius: 22px; }
   .stMainBlockContainer { margin-top: 10rem; }
 }
 @media (max-width: 640px) {
@@ -292,14 +334,15 @@ body:has(.obs-open-marker) .st-key-obs_drawer_btn { right: var(--drawer-w); z-in
 
 /* item: disabled call buttons must stay readable — solid board, dark ink,
    never translucent text floating over the 3D yard */
-.st-key-video_call_btn .stButton button:disabled, .st-key-voice_call_btn .stButton button:disabled,
-.st-key-hero_voice_cta .stButton button:disabled, .st-key-hero_video_cta .stButton button:disabled {
-  background: var(--paper) !important; opacity: 1 !important;
-  border: var(--edge) !important; box-shadow: var(--lip) !important;
+.stApp .st-key-video_call_btn .stButton button:disabled, .stApp .st-key-voice_call_btn .stButton button:disabled,
+.stApp .st-key-hero_voice_cta .stButton button:disabled, .stApp .st-key-hero_video_cta .stButton button:disabled {
+  background: #cfc8b8 !important; opacity: 1 !important;
+  border: 3px solid #9a917e !important; box-shadow: 0 5px 0 #9a917e !important;
+  cursor: not-allowed !important;
 }
-.st-key-video_call_btn .stButton button:disabled *, .st-key-voice_call_btn .stButton button:disabled *,
-.st-key-hero_voice_cta .stButton button:disabled *, .st-key-hero_video_cta .stButton button:disabled * {
-  color: var(--ink) !important;
+.stApp .st-key-video_call_btn .stButton button:disabled *, .stApp .st-key-voice_call_btn .stButton button:disabled *,
+.stApp .st-key-hero_voice_cta .stButton button:disabled *, .stApp .st-key-hero_video_cta .stButton button:disabled * {
+  color: #6f6759 !important;
 }
 
 /* item: scrolling never hides content behind the fixed dock or the input bar */

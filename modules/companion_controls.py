@@ -21,6 +21,7 @@ import streamlit as st
 from modules import auth, session_store, wellbeing
 from modules.browser_history import current_token
 from modules.i18n import get_ui_language
+from modules.ui import toggle_with_help
 
 _TEXT = {
     "zh-Hans": {
@@ -41,6 +42,7 @@ _TEXT = {
         "wellbeing_help": "默认关闭。开启后只保存你选择的心情、精力、睡眠和咳嗽频次数字到伴知记录中，不进聊天、不发送给 AI。关闭时会删除这些记录；也可在观察面板中删除。",
         "wellbeing_family_report": "允许生成家庭周报",
         "wellbeing_family_report_help": "默认关闭。开启后可在本机下载最近 7 天的自述均值和咳嗽记录天数；不自动发送、不包含原始对话/音视频，也不是医疗结论。需要至少 3 天记录。",
+        "dev_section": "开发者选项",
         "devmode": "开发者分析画面",
         "slowspeech": "慢慢说模式",
         "slowspeech_help": "开启后，说话中间停顿更久也不会被打断：等待静音的时间从 1.5 秒延长到 2.4 秒。适合想词需要更长时间的情况。",
@@ -64,6 +66,7 @@ _TEXT = {
         "wellbeing_help": "預設關閉。開啟後只保存你選擇的心情、精力、睡眠和咳嗽頻次數字到伴知記錄中，不進聊天、不傳給 AI。關閉時會刪除這些記錄；也可在觀察面板中刪除。",
         "wellbeing_family_report": "允許產生家庭週報",
         "wellbeing_family_report_help": "預設關閉。開啟後可在本機下載最近 7 天的自述平均值與咳嗽記錄天數；不會自動傳送、不含原始對話/音影片，也不是醫療結論。至少需要 3 天記錄。",
+        "dev_section": "開發者選項",
         "devmode": "開發者分析畫面",
         "slowspeech": "慢慢說模式",
         "slowspeech_help": "開啟後，說話中間停頓更久也不會被打斷：等待靜音的時間從 1.5 秒延長到 2.4 秒。適合想詞需要更長時間的情況。",
@@ -87,6 +90,7 @@ _TEXT = {
         "wellbeing_help": "Off by default. When enabled, only your selected numeric ratings for mood, energy, sleep and cough frequency are saved with your DyadLink record; they are not added to chat or sent to AI. Turning it off deletes these records; you can also delete them from the observation panel.",
         "wellbeing_family_report": "Allow a family weekly report",
         "wellbeing_family_report_help": "Off by default. When enabled, you can download a local summary of the last 7 days' self-reported averages and cough-report days. It is never sent automatically, contains no raw chat/audio/video, and is not a medical conclusion. At least 3 days are needed.",
+        "dev_section": "Developer options",
         "devmode": "Developer analysis overlay",
         "slowspeech": "Slow speech mode",
         "slowspeech_help": "When on, longer mid-sentence pauses will not cut you off: the silence wait extends from 1.5 to 2.4 seconds. Helpful when finding words takes longer.",
@@ -120,7 +124,6 @@ def render_companion_controls() -> None:
             ("personal_change_enabled", "change"),
             ("wellbeing_checkin_enabled", "wellbeing"),
             ("wellbeing_family_report_enabled", "wellbeing_family_report"),
-            ("vision_dev_mode_enabled", "devmode"),
             ("slow_speech_enabled", "slowspeech"),
         ):
             state_key = key
@@ -147,11 +150,11 @@ def render_companion_controls() -> None:
                     if account:
                         auth.revoke_all_family_shares(account["username_key"])
             now_value = bool(st.session_state.get(state_key, False))
-            new_value = st.toggle(
+            new_value = toggle_with_help(
                 _t(label_key),
                 value=now_value,
                 key=f"{key}_toggle",
-                help=_t(f"{label_key}_help"),
+                help_text=_t(f"{label_key}_help"),
                 disabled=(
                     key == "wellbeing_family_report_enabled"
                     and not bool(
@@ -272,3 +275,25 @@ def render_companion_controls() -> None:
             if not demo_new:
                 session_store.clear_demo_data(token)
             st.rerun()
+
+        # Developer tooling lives in a collapsed section at the bottom: it is
+        # meaningless to elders and must not crowd the consent-relevant
+        # switches above it.
+        with st.expander(_t("dev_section"), expanded=False):
+            if "vision_dev_mode_enabled" not in st.session_state:
+                st.session_state["vision_dev_mode_enabled"] = bool(
+                    settings.get("vision_dev_mode_enabled", False)
+                )
+            dev_now = bool(st.session_state.get("vision_dev_mode_enabled", False))
+            dev_new = toggle_with_help(
+                _t("devmode"),
+                value=dev_now,
+                key="vision_dev_mode_enabled_toggle",
+                help_text=_t("devmode_help"),
+            )
+            if dev_new != dev_now:
+                st.session_state["vision_dev_mode_enabled"] = dev_new
+                session_store.update_settings(
+                    token, {"vision_dev_mode_enabled": dev_new}
+                )
+                st.rerun()

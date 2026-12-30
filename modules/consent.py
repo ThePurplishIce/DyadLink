@@ -9,6 +9,7 @@ from modules.browser_history import (
 )
 from modules.companion_controls import render_companion_controls
 from modules.i18n import render_language_selector, tr
+from modules.ui import toggle_with_help
 from modules.ui import render_brand
 
 
@@ -152,6 +153,8 @@ def render_required_consent() -> None:
             st.session_state["cloud_asr_consent"] = bool(
                 settings.get("cloud_asr_consent", False)
             )
+            if isinstance(settings.get("user_region"), str):
+                st.session_state["user_region"] = settings["user_region"]
             return
 
     with st.container(key="consent_panel"):
@@ -176,13 +179,34 @@ def render_required_consent() -> None:
             tr("consent_check_data"),
             key="consent_check_data_v3",
             value=False,
-            help=tr("cloud_asr_toggle_help"),
         )
         sensor_consent = st.checkbox(
             tr("consent_check_sensor"), key="consent_check_sensor", value=False
         )
         st.session_state["sensor_consent"] = bool(sensor_consent)
         st.session_state["cloud_asr_consent"] = bool(data_consent)
+        # Language is not location: hotline and gas-emergency numbers follow
+        # this explicit choice, not the interface language.
+        region_ids = ("cn", "hk", "other")
+        inferred = {"zh-CN": "cn", "yue": "hk"}.get(
+            st.session_state.get("speech_language", "zh-CN"), "other"
+        )
+        # Follow the language inference until the visitor deliberately picks
+        # a different region: if the current selection still equals what was
+        # inferred last time, the selector is "untouched" and re-infers.
+        prev_inferred = st.session_state.get("_region_inferred")
+        widget_val = st.session_state.get("consent_region_select")
+        if widget_val not in region_ids or widget_val == prev_inferred:
+            st.session_state["consent_region_select"] = inferred
+        st.session_state["_region_inferred"] = inferred
+        region_choice = st.selectbox(
+            tr("region_label"),
+            options=region_ids,
+            format_func=lambda rid: tr(f"region_{rid}"),
+            key="consent_region_select",
+            help=tr("region_help"),
+        )
+        st.session_state["user_region"] = region_choice
         agree_column, decline_column = st.columns(2, gap="medium")
         with agree_column:
             agree = st.button(
@@ -207,6 +231,7 @@ def render_required_consent() -> None:
         settings["sensor_consent"] = bool(sensor_consent)
         settings["cloud_asr_consent"] = bool(data_consent)
         settings["cloud_asr_consent_version"] = CLOUD_ASR_CONSENT_VERSION
+        settings["user_region"] = st.session_state.get("user_region", "cn")
         session_store.save_settings(token, settings)
         st.session_state[CONSENT_SESSION_KEY] = True
         st.session_state[CONSENT_TERMINATED_KEY] = False
@@ -229,11 +254,11 @@ def render_consent_controls() -> None:
                 session_store.get_settings(current_token()).get("sensor_consent", False)
             )
         sensor_now = bool(st.session_state.get("sensor_consent", False))
-        sensor_new = st.toggle(
+        sensor_new = toggle_with_help(
             tr("sensor_toggle"),
             value=sensor_now,
             key="sensor_consent_toggle",
-            help=tr("sensor_toggle_help"),
+            help_text=tr("sensor_toggle_help"),
             on_change=_on_sensor_toggle,
         )
         if st.session_state.get("sensor_consent_confirmation_pending"):
@@ -259,16 +284,38 @@ def render_consent_controls() -> None:
                         st.rerun()
 
             _confirm_sensor_enable()
+        if "user_region" not in st.session_state:
+            saved_region = session_store.get_settings(current_token()).get(
+                "user_region"
+            )
+            st.session_state["user_region"] = (
+                saved_region if saved_region in ("cn", "hk", "other") else "cn"
+            )
+        region_ids = ("cn", "hk", "other")
+        region_new = st.selectbox(
+            tr("region_label"),
+            options=region_ids,
+            index=region_ids.index(st.session_state["user_region"]),
+            format_func=lambda rid: tr(f"region_{rid}"),
+            key="settings_region_select",
+            help=tr("region_help"),
+        )
+        if region_new != st.session_state["user_region"]:
+            st.session_state["user_region"] = region_new
+            token = current_token()
+            settings = session_store.get_settings(token)
+            settings["user_region"] = region_new
+            session_store.save_settings(token, settings)
         if "cloud_asr_consent" not in st.session_state:
             st.session_state["cloud_asr_consent"] = _load_cloud_asr_consent(
                 session_store.get_settings(current_token())
             )
         cloud_now = bool(st.session_state.get("cloud_asr_consent", False))
-        cloud_new = st.toggle(
+        cloud_new = toggle_with_help(
             tr("cloud_asr_toggle"),
             value=cloud_now,
             key="cloud_asr_consent_toggle_v2",
-            help=tr("cloud_asr_toggle_help"),
+            help_text=tr("cloud_asr_toggle_help"),
         )
         if cloud_new != cloud_now:
             st.session_state["cloud_asr_consent"] = cloud_new
@@ -279,14 +326,14 @@ def render_consent_controls() -> None:
             st.rerun()
         if "tts_autoplay" not in st.session_state:
             st.session_state["tts_autoplay"] = bool(
-                session_store.get_settings(current_token()).get("tts_autoplay", True)
+                session_store.get_settings(current_token()).get("tts_autoplay", False)
             )
-        tts_now = bool(st.session_state.get("tts_autoplay", True))
-        tts_new = st.toggle(
+        tts_now = bool(st.session_state.get("tts_autoplay", False))
+        tts_new = toggle_with_help(
             tr("tts_autoplay_label"),
             value=tts_now,
             key="tts_autoplay_toggle",
-            help=tr("tts_autoplay_help"),
+            help_text=tr("tts_autoplay_help"),
         )
         if tts_new != tts_now:
             st.session_state["tts_autoplay"] = tts_new
@@ -300,11 +347,11 @@ def render_consent_controls() -> None:
                 session_store.get_settings(current_token()).get("tts_slow", True)
             )
         slow_now = bool(st.session_state.get("tts_slow", True))
-        slow_new = st.toggle(
+        slow_new = toggle_with_help(
             tr("tts_slow_label"),
             value=slow_now,
             key="tts_slow_toggle",
-            help=tr("tts_slow_help"),
+            help_text=tr("tts_slow_help"),
         )
         if slow_new != slow_now:
             st.session_state["tts_slow"] = slow_new

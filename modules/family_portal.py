@@ -11,15 +11,15 @@ from modules.i18n import tr
 def run() -> None:
     account = auth.current_account()
     st.title(tr("family_portal_title"))
+    if not account:
+        # The form leads the page: on short screens the submit button must be
+        # visible without scrolling, ahead of any explanatory copy.
+        st.info(tr("family_portal_requires_account"))
+        auth.render_login_register_form(key_suffix="_family")
+        return
     # Rendered as body text, not a caption: greyed-out small print fails the
     # contrast needed by the people this page is for.
     st.write(tr("family_portal_copy"))
-    if not account:
-        st.info(tr("family_portal_requires_account"))
-        # The sidebar form is easy to miss; offer the same login/register
-        # form right where the requirement is stated.
-        auth.render_login_register_form(key_suffix="_family")
-        return
 
     username_key = str(account["username_key"])
     settings = session_store.get_settings(str(account.get("primary_token") or ""))

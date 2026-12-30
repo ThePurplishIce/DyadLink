@@ -189,7 +189,13 @@ def _badge(label_key: str, style: str) -> None:
 
 
 def _format_report_text(report: dict[str, object]) -> str:
-    report = report if isinstance(report, dict) else {}
+    report = dict(report) if isinstance(report, dict) else {}
+    # A crisis-only export has no LLM report behind it — the date and turn
+    # must still be filled, never left blank for a family reader.
+    if not report.get("report_date"):
+        report["report_date"] = datetime.now(_USER_TIMEZONE).strftime("%Y-%m-%d")
+    if not report.get("turn"):
+        report["turn"] = st.session_state.get("user_turns", "")
     crisis_events = [
         event
         for event in st.session_state.get("crisis_events", [])
@@ -229,11 +235,10 @@ def _format_report_text(report: dict[str, object]) -> str:
             else str(report.get("overall_impression", ""))
         ),
         "",
-        f"## {tr('informant_report_observations')}",
     ]
     observations = report.get("ecog_observations") or []
-    if not observations:
-        lines.append(tr("informant_report_no_observations"))
+    if observations:
+        lines.append(f"## {tr('informant_report_observations')}")
     for observation in observations:
         domain = tr(_domain_label_key(observation.get("domain")))
         impact = str(observation.get("functional_impact", "none")).casefold()
@@ -292,11 +297,15 @@ def _format_report_text(report: dict[str, object]) -> str:
                 count=len(captures),
             )
             lines += ["", f"## {tr('informant_report_multimodal')}", meta, *rows]
-    lines += [
-        "",
-        f"## {tr('informant_report_recommendation')}",
-        str(report.get("family_note", "")),
-    ]
+    family_note = str(report.get("family_note", "") or "").strip()
+    if crisis_events and not family_note:
+        family_note = tr("crisis_family_note_fallback")
+    if family_note:
+        lines += [
+            "",
+            f"## {tr('informant_report_recommendation')}",
+            family_note,
+        ]
     return "\n".join(lines)
 
 
@@ -430,10 +439,8 @@ def _render_informant_report() -> None:
                     )
                 )
         if not report:
-            st.markdown(
-                f"**{tr('informant_report_concern')}: "
-                f"{tr('informant_concern_high')}**"
-            )
+            st.markdown(f"**{tr('informant_report_concern')}**")
+            _badge("informant_concern_high", CONCERN_STYLES["high"])
             st.download_button(
                 tr("report_download"),
                 data=_format_report_text({}),
@@ -966,7 +973,17 @@ def render_observation_panel() -> None:
             key = str(n.get("theme") or n.get("ecog_dimension") or "")
             theme_counts[key] = theme_counts.get(key, 0) + 1
 
-        for index in reversed(range(len(notes))):
+        # Safety events pin to the top, ahead of everyday notes, and never
+        # carry the "one occurrence is not a trend" caption — a single explicit
+        # help-seeking statement is significant on its own.
+        def _is_safety(n: dict) -> bool:
+            return n.get("source") == "local_safety_rule" or n.get("risk_flag") == "concern"
+
+        order = sorted(
+            range(len(notes)),
+            key=lambda i: (not _is_safety(notes[i]), -i),
+        )
+        for index in order:
             note = notes[index]
             created_at = note.get("created_at")
             if isinstance(created_at, (int, float)) and created_at > 0:
@@ -988,10 +1005,14 @@ def render_observation_panel() -> None:
 
             with st.container(border=True):
                 _badge(flag_key, flag_style)
+                if note.get("source") == "local_safety_rule" or flag == "concern":
+                    caption_label = str(note.get("theme") or tr(dimension_key))
+                else:
+                    caption_label = tr(dimension_key)
                 st.caption(
-                    f"{time_label} · {tr(dimension_key)}"
+                    f"{time_label} · {caption_label}"
                     if time_label
-                    else tr(dimension_key)
+                    else str(caption_label)
                 )
                 st.write(note.get("summary") or note.get("source_quote", ""))
                 quote = note.get("source_quote")
@@ -1002,11 +1023,12 @@ def render_observation_panel() -> None:
                 if isinstance(theme, str) and theme and theme != dimension:
                     st.caption(theme)
                 count = theme_counts.get(str(theme or dimension), 1)
-                st.caption(
-                    tr("observation_evidence_once")
-                    if count <= 1
-                    else tr("observation_evidence_count", count=count)
-                )
+                if not (note.get("source") == "local_safety_rule" or flag == "concern"):
+                    st.caption(
+                        tr("observation_evidence_once")
+                        if count <= 1
+                        else tr("observation_evidence_count", count=count)
+                    )
                 if st.button(
                     tr("observation_locate"),
                     key=f"locate_observation_{note.get('id', index)}",
@@ -1037,7 +1059,7 @@ def render_observation_panel() -> None:
             st.warning(tr("observation_delete_all_confirm"))
             yes_col, no_col = st.columns(2)
             with yes_col:
-                if st.button(tr("history_clear_yes"), key="obs_delete_yes", type="primary"):
+                if st.button(tr("history_clear_yes"), key="obs_delete_yes"):
                     notes.clear()
                     _persist_notes(notes)
                     st.session_state.pop("obs_confirm_delete_all", None)

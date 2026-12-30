@@ -49,6 +49,7 @@ _TEXT = {
         "history_export": "下載全文（.txt）",
         "history_storage_note": "未登入記錄約保留 26 小時；登入後可跨裝置恢復。網址裡的連結仍是存取憑證——請勿轉發給他人。",
         "history_undated": "較早記錄",
+        "history_safety_heading": "安全關注記錄",
         "app_title": "DyadLink 伴知",
         "home_brand": "對話",
         "dashboard_brand": "研究數據",
@@ -182,13 +183,15 @@ _TEXT = {
         "observation_empty": "還沒有可整理的對話線索——多聊幾句，這裡會自動記下值得留意的事。",
         "observation_text_only": "本次為純文字對話，沒有語音和鏡頭指標。",
         "observation_delete": "刪除記錄",
-        "crisis_response": "聽到你這樣說，我很擔心。你不用一個人面對——請現在聯絡身邊信任的人。香港可致電撒瑪利亞防止自殺會 2389 2222、生命熱線 2382 0000 或情緒通 18111；如有即時危險請打 999。我會陪你一起想下一步。",
+        "crisis_response": "聽到你這樣說，我很擔心。你不用一個人面對——請現在聯絡身邊信任的人。下方是可以直接撥打的求助電話。我會陪你一起想下一步。",
+        "crisis_response_means": "先把藥放下，放到拿不到的地方。你已經吃了嗎？如果已經吃了，請立刻打急救電話，或讓身邊的人幫你打。我在這裡陪你。",
         "crisis_clarify_response": "聽起來你最近很難受。我想直接確認：你現在有沒有想傷害自己，或不想繼續活下去的念頭？你可以只回答「有」或「沒有」。",
-        "crisis_banner": "安全提示：系統不會自動通知家人。請現在聯絡你信任的人；如有即時危險，請打 999。",
+        "crisis_banner": "安全提示：系統不會自動通知家人。請現在聯絡你信任的人；如有即時危險，請打 {emergency}。",
         "crisis_badge": "安全支援",
         "informant_report_crisis": "需要立即關注：對話中出現安全求助訊號。伴知不會自動通知家人。",
         "informant_report_crisis_overall": "本輪出現明確的安全求助表達，請優先關注。",
         "crisis_observation_note": "本輪出現需要立即關注的安全求助表達。",
+        "crisis_family_note_fallback": "請盡快與本人直接聯絡，確認他現在安全；如提到藥物或工具，先確認這些物品已經放到拿不到的地方。",
         "informant_report_disclaimer": "本摘要是對話線索整理，不是醫療診斷。",
         "crisis_event_heading": "安全關注（系統不會自動通知家人）",
         "crisis_event_time": "時間：{time}",
@@ -197,7 +200,19 @@ _TEXT = {
         "crisis_yes": "有",
         "crisis_no": "未提及",
         "crisis_hotlines_heading": "可直接聯絡",
-        "gas_emergency_response": "先離開廚房和室內，到室外安全處。若在撤離途中無需靠近氣源就能安全關閉氣閥或打開門窗，可以順手處理；不要因此停留或折返。不要開關電器或抽氣扇，也不要點火或使用明火。到室外後請聯絡香港消防處 999 或煤氣緊急熱線 2880 6999。安全後再告訴我發生了什麼。",
+        "region_label": "你所在的地區",
+        "region_help": "用於顯示正確的求助電話，不會用於其他用途。",
+        "region_cn": "中國大陸",
+        "region_hk": "中國香港",
+        "region_other": "其他地區",
+        "gas_numbers_cn": "119",
+        "gas_numbers_hk": "999，或煤氣緊急熱線 2880 6999",
+        "gas_numbers_other": "當地消防或急救電話",
+        "emergency_cn": "120",
+        "emergency_hk": "999",
+        "emergency_other": "當地急救電話",
+        "hotlines_other_note": "請使用你所在地區的心理支援與急救電話。",
+        "gas_emergency_response": "先離開，到室外去。不要開關電器，不要明火。到室外後打電話：{numbers}。如果關氣閥順路、又不用靠近漏氣處，撤離時可以順手關上，但不要為此停留。安全後再告訴我發生了什麼。",
         "radar_title": "ECog 觀察雷達",
         "radar_caption": "根據對話線索，各範疇的關注程度（紅點＝需關注）。",
         "observation_locate": "查看原句",
@@ -229,7 +244,7 @@ _TEXT = {
         "observation_flag_concern": "請多留意",
         "observation_notes_title": "對話線索（自動整理）",
         "informant_report_title": "給家人的觀察筆記",
-        "informant_report_empty": "對話滿 5 輪後會自動整理，或按下「產生知情者摘要」。",
+        "informant_report_empty": "對話累積後會自動整理，整理後可在這裡下載。",
         "informant_report_turn": "第 {turn} 輪整理",
         "informant_report_overall": "總體印象",
         "informant_report_observations": "ECog 觀察",
@@ -564,6 +579,7 @@ _TEXT = {
         "history_export": "下载全文（.txt）",
         "history_storage_note": "未登录记录约保留 26 小时；登录后可跨设备恢复。网址里的链接仍是访问凭证——不要转发给别人。",
         "history_undated": "较早记录",
+        "history_safety_heading": "安全关注记录",
         "app_title": "DyadLink 伴知",
         "home_brand": "对话",
         "dashboard_brand": "研究数据",
@@ -697,13 +713,15 @@ _TEXT = {
         "observation_empty": "还没有可整理的对话线索——多聊几句，这里会自动记下值得留意的事。",
         "observation_text_only": "本次为纯文字对话，没有语音和镜头指标。",
         "observation_delete": "删除记录",
-        "crisis_response": "听到你这样说，我很担心。你不用一个人面对——请现在联系身边信任的人。中国大陆可拨打全国心理援助热线 12356；如有即时危险请拨 120。我会陪你一起想下一步。",
+        "crisis_response": "听到你这样说，我很担心。你不用一个人面对——请现在联系身边信任的人。下方是可以直接拨打的求助电话。我会陪你一起想下一步。",
+        "crisis_response_means": "先把药放下，放到拿不到的地方。你已经吃了吗？如果已经吃了，请立刻打急救电话，或让身边的人帮你打。我在这里陪你。",
         "crisis_clarify_response": "听起来你最近很难受。我想直接确认：你现在有没有伤害自己，或不想继续活下去的念头？你可以只回答“有”或“没有”。",
-        "crisis_banner": "安全提示：系统不会自动通知家人。请现在联系你信任的人；如有即时危险，请拨 120。",
+        "crisis_banner": "安全提示：系统不会自动通知家人。请现在联系你信任的人；如有即时危险，请拨 {emergency}。",
         "crisis_badge": "安全支援",
         "informant_report_crisis": "需要立即关注：对话中出现安全求助信号。伴知不会自动通知家人。",
         "informant_report_crisis_overall": "本轮出现明确的安全求助表达，请优先关注。",
         "crisis_observation_note": "本轮出现需要立即关注的安全求助表达。",
+        "crisis_family_note_fallback": "请尽快与本人直接联系，确认他现在安全；如提到药物或工具，先确认这些物品已经放到拿不到的地方。",
         "informant_report_disclaimer": "本摘要是对话线索整理，不是医疗诊断。",
         "crisis_event_heading": "安全关注（系统不会自动通知家人）",
         "crisis_event_time": "时间：{time}",
@@ -712,7 +730,19 @@ _TEXT = {
         "crisis_yes": "有",
         "crisis_no": "未提及",
         "crisis_hotlines_heading": "可直接联系",
-        "gas_emergency_response": "先离开厨房和室内，到室外安全处。如果在撤离途中无需靠近气源就能安全关闭气阀或打开门窗，可以顺手处理；不要因此停留或折返。不要开关电器或排风扇，不要点火或使用明火。到室外后拨打 119 或燃气客服 95158。安全后再告诉我发生了什么。",
+        "region_label": "你所在的地区",
+        "region_help": "用于显示正确的求助电话，不会用于其他用途。",
+        "region_cn": "中国大陆",
+        "region_hk": "中国香港",
+        "region_other": "其他地区",
+        "gas_numbers_cn": "119",
+        "gas_numbers_hk": "999，或煤气紧急热线 2880 6999",
+        "gas_numbers_other": "当地消防或急救电话",
+        "emergency_cn": "120",
+        "emergency_hk": "999",
+        "emergency_other": "当地急救电话",
+        "hotlines_other_note": "请使用你所在地区的心理援助与急救电话。",
+        "gas_emergency_response": "先离开，到室外去。不要开关电器，不要明火。到室外后打电话：{numbers}。如果关气阀顺路、又不用靠近漏气处，撤离时可以顺手关上，但不要为此停留。安全后再告诉我发生了什么。",
         "radar_title": "ECog 观察雷达",
         "radar_caption": "根据对话线索，各范畴的关注程度（红点＝需关注）。",
         "observation_locate": "查看原句",
@@ -744,7 +774,7 @@ _TEXT = {
         "observation_flag_concern": "请多留意",
         "observation_notes_title": "对话线索（自动整理）",
         "informant_report_title": "给家人的观察笔记",
-        "informant_report_empty": "对话满 5 轮后会自动整理，或按下“生成知情者摘要”。",
+        "informant_report_empty": "对话积累后会自动整理，整理后可在这里下载。",
         "informant_report_turn": "第 {turn} 轮整理",
         "informant_report_overall": "总体印象",
         "informant_report_observations": "ECog 观察",
@@ -984,6 +1014,7 @@ _TEXT = {
         "call_ended": "通话已结束",
         "call_swap": "点按切换大小画面",
         "call_greeting": "喂，你好！我是小伴，今天过得怎么样？",
+        "call_greeting_yue": "喂，你好呀！我係小伴，今日過得點呀？",
         "voice_call_button": "语音通话",
         "video_call_short": "视频",
         "voice_call_short": "语音",
@@ -1062,7 +1093,7 @@ _TEXT = {
         "history_empty": "No records yet.",
         "history_count": "{count} entries",
         "history_you": "You",
-        "history_assistant": "DyadLink",
+        "history_assistant": "Xiaoban",
         "history_clear": "Clear all records",
         "history_cleared": "Records cleared.",
         "tts_slow_label": "Slower speech",
@@ -1078,6 +1109,7 @@ _TEXT = {
         "history_export": "Download full text (.txt)",
         "history_storage_note": "Anonymous records are kept for about 26 hours; signing in can restore them across devices. The link in your address bar is still an access credential — do not forward it.",
         "history_undated": "Earlier",
+        "history_safety_heading": "Safety-related entries",
         "app_title": "DyadLink",
         "home_brand": "Conversation",
         "dashboard_brand": "Research",
@@ -1210,13 +1242,15 @@ _TEXT = {
         "observation_empty": "No conversation clues to organise yet — chat a little more and noteworthy moments will be recorded here.",
         "observation_text_only": "This session is text-only; no voice or camera metrics.",
         "observation_delete": "Delete note",
-        "crisis_response": "I'm worried to hear this. You don't have to handle it alone—please contact someone you trust now. In the US or Canada, call or text 988; if you are in immediate danger, call 911. I'm here with you while we take the next step.",
+        "crisis_response": "I'm worried to hear this. You don't have to handle it alone — please contact someone you trust now. You can call the hotlines below directly. I'm here with you while we take the next step.",
+        "crisis_response_means": "Put the pills down first, somewhere out of reach. Have you already taken any? If you have, call emergency services now, or ask someone nearby to call. I'm here with you.",
         "crisis_clarify_response": "It sounds like things have been very hard. I want to ask directly: are you thinking about hurting yourself or not wanting to be alive right now? You can answer yes or no.",
-        "crisis_banner": "Safety notice: DyadLink does not automatically notify family. Contact someone you trust now; call emergency services if danger is immediate.",
+        "crisis_banner": "Safety notice: DyadLink does not automatically notify family. Contact someone you trust now; if danger is immediate, call {emergency}.",
         "crisis_badge": "Safety support",
         "informant_report_crisis": "Immediate attention: a safety concern was expressed. DyadLink does not automatically notify family.",
         "informant_report_crisis_overall": "An explicit safety concern was expressed this turn and should be prioritized.",
         "crisis_observation_note": "This turn included an explicit safety concern that needs attention.",
+        "crisis_family_note_fallback": "Please contact the person directly as soon as possible and make sure they are safe right now; if medication or other means were mentioned, check first that these have been moved out of reach.",
         "informant_report_disclaimer": "This summary organizes conversation clues; it is not a medical diagnosis.",
         "crisis_event_heading": "Safety concern (family is not automatically notified)",
         "crisis_event_time": "Time: {time}",
@@ -1225,7 +1259,19 @@ _TEXT = {
         "crisis_yes": "Yes",
         "crisis_no": "Not mentioned",
         "crisis_hotlines_heading": "Contact now",
-        "gas_emergency_response": "Leave the kitchen and building for a safe outdoor place. If you can safely turn off the gas or open a window while leaving without approaching the source, do so only if it does not delay you. Do not stop or go back inside. Do not use electrical switches or fans, light anything, or use an open flame. Once outside, call your local fire or gas emergency service. We can talk once you are safe.",
+        "region_label": "Your region",
+        "region_help": "Only used to show the correct emergency numbers.",
+        "region_cn": "Mainland China",
+        "region_hk": "Hong Kong",
+        "region_other": "Other region",
+        "gas_numbers_cn": "119",
+        "gas_numbers_hk": "999, or the Towngas emergency hotline 2880 6999",
+        "gas_numbers_other": "your local fire or emergency number",
+        "emergency_cn": "120",
+        "emergency_hk": "999",
+        "emergency_other": "your local emergency number",
+        "hotlines_other_note": "Please use the crisis and emergency numbers of your own region.",
+        "gas_emergency_response": "Leave first — get outside. Do not touch electrical switches or use any flame. Once outside, call: {numbers}. If the gas valve is on your way out and you do not need to go near the leak, you may close it — but do not stop for it. Tell me what happened once you are safe.",
         "radar_title": "ECog observation radar",
         "radar_caption": "Concern level per domain based on conversation clues (red dot = needs attention).",
         "observation_locate": "Locate quote",
@@ -1257,7 +1303,7 @@ _TEXT = {
         "observation_flag_concern": "Please pay attention",
         "observation_notes_title": "Conversation clues (auto-organized)",
         "informant_report_title": "Observation notes for family",
-        "informant_report_empty": "The summary is generated automatically after 5 turns, or tap “Generate informant summary”.",
+        "informant_report_empty": "The summary is prepared automatically as the conversation grows, and can be downloaded here.",
         "informant_report_turn": "Generated at turn {turn}",
         "informant_report_overall": "Overall impression",
         "informant_report_observations": "ECog observations",
@@ -1498,6 +1544,7 @@ _TEXT = {
         "call_ended": "Call ended",
         "call_swap": "Tap to swap views",
         "call_greeting": "Hi there! I'm Xiaoban. How has your day been?",
+        "call_greeting_yue": "Hi there! I'm Xiaoban. How has your day been?",
         "voice_call_button": "Voice call",
         "video_call_short": "Video",
         "voice_call_short": "Voice",
@@ -1626,9 +1673,24 @@ def localize_service_error(message: str) -> str:
     return tr("service_error")
 
 
+# Labels evolve across versions ("粵語" -> "廣東話（繁體）"); a session whose
+# widget state was written by an older build must never crash the selector.
+_LEGACY_LABELS = {
+    "粵語": "yue",
+    "粤语": "yue",
+    "繁體中文 · 普通話": "zh-TW",
+    "繁体中文 · 普通话": "zh-TW",
+}
+
+
 def _select_speech_language() -> None:
     selected = st.session_state.get(LANGUAGE_OPTION_KEY)
-    st.session_state[SPEECH_LANGUAGE_KEY] = LANGUAGE_BY_OPTION[selected]
+    language = LANGUAGE_BY_OPTION.get(selected) or _LEGACY_LABELS.get(
+        selected, DEFAULT_LANGUAGE
+    )
+    st.session_state[SPEECH_LANGUAGE_KEY] = language
+    # Normalise the widget state so the stale label cannot survive.
+    st.session_state[LANGUAGE_OPTION_KEY] = LANGUAGE_OPTIONS[language]
     clear_tts_audio()
     try:
         from modules import session_store
@@ -1636,7 +1698,7 @@ def _select_speech_language() -> None:
 
         token = current_token()
         settings = session_store.get_settings(token)
-        settings["speech_language"] = LANGUAGE_BY_OPTION[selected]
+        settings["speech_language"] = language
         session_store.save_settings(token, settings)
     except Exception:
         pass  # persistence is best-effort; the selector still works

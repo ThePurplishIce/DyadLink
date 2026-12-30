@@ -113,10 +113,14 @@ def confirms_crisis_check(text: str) -> bool:
 def crisis_event(text: str) -> dict[str, object]:
     """Build deterministic facts for an immediate family-facing safety note."""
     normalized = unicodedata.normalize("NFKC", text or "").strip()
+    # The stored quote keeps the speaker's original characters — NFKC would
+    # rewrite fullwidth punctuation (，→,) and misquote the person in the
+    # family-facing note.
+    original = (text or "").strip()
     local_time = datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime("%Y-%m-%d %H:%M")
     return {
         "time": local_time,
-        "quote": normalized[:600],
+        "quote": original[:600],
         "mentions_medication": bool(_MEDICATION.search(normalized)),
         "mentions_means": bool(_MEANS.search(normalized)),
     }

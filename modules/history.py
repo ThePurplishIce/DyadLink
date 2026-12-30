@@ -53,6 +53,35 @@ def main() -> None:
         st.info(tr("history_empty"))
     else:
         st.caption(tr("history_count", count=len(entries)))
+        # Safety-related entries pin to the top of the diary — a family
+        # member or the elder must never dig past older small talk to find
+        # the one entry that matters most.
+        from modules.crisis import detects_crisis
+
+        safety_entries = [
+            entry
+            for entry in entries
+            if entry.get("role") == "user" and detects_crisis(str(entry.get("content", "")))
+        ]
+        if safety_entries:
+            with st.container(border=True):
+                st.markdown(f"**{tr('history_safety_heading')}**")
+                for entry in safety_entries[-5:]:
+                    ts = entry.get("ts")
+                    label = (
+                        datetime.fromtimestamp(ts, _USER_TIMEZONE).strftime("%Y-%m-%d %H:%M")
+                        if isinstance(ts, (int, float)) and ts > 0
+                        else ""
+                    )
+                    quote_html = escape(str(entry.get("content", ""))[:300])
+                    time_html = (
+                        f"<br><small>{escape(label)}</small>" if label else ""
+                    )
+                    st.markdown(
+                        f'<div class="crisis-card" style="margin:0.4rem 0;font-size:1.05rem">'
+                        f"{quote_html}{time_html}</div>",
+                        unsafe_allow_html=True,
+                    )
         for date_label, day_entries in _group_by_date(entries):
             st.markdown(f"#### {date_label}")
             for entry in day_entries:
@@ -91,7 +120,6 @@ def main() -> None:
                         if st.button(
                             tr("history_delete_confirm_yes"),
                             key=f"history_del_yes_{mid}",
-                            type="primary",
                         ):
                             delete_browser_entry(str(mid))
                             st.session_state.pop("history_delete_confirm_mid", None)

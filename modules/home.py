@@ -639,7 +639,9 @@ def _append_user_message(
         model_hit = classify_crisis_with_model(api_key, clean_content)
     if rule_hit or model_hit:
         st.session_state["crisis_flagged"] = True
-        st.session_state["obs_drawer_open"] = True
+        # The observation drawer must never cover the chat during a crisis:
+        # the person needs the input box most exactly now. The note is still
+        # written immediately; the drawer tab stays one tap away.
         events = st.session_state.setdefault("crisis_events", [])
         event_text = (
             f"{pending_crisis_check}\n{clean_content}"
@@ -667,10 +669,16 @@ def _append_user_message(
         st.session_state["chat_messages"].append(
             {"role": "user", "content": clean_content, "scope_blocked": True}
         )
+        # A mention of pills, tools, or a concrete plan gets the shorter,
+        # more directive fixed reply: put the means down first, establish
+        # whether anything was already taken, escalate to emergency services.
+        means_hit = bool(event["mentions_medication"] or event["mentions_means"])
         st.session_state["chat_messages"].append(
             {
                 "role": "assistant",
-                "content": tr("crisis_response"),
+                "content": tr(
+                    "crisis_response_means" if means_hit else "crisis_response"
+                ),
                 "mode": "crisis",
                 "scope_blocked": True,
                 "speech_language": get_speech_language(),
@@ -707,7 +715,10 @@ def _append_user_message(
         st.session_state["chat_messages"].append(
             {
                 "role": "assistant",
-                "content": tr("gas_emergency_response"),
+                "content": tr(
+                    "gas_emergency_response",
+                    numbers=_region_gas_numbers(),
+                ),
                 "mode": "gas-guard",
                 "scope_blocked": True,
                 "speech_language": get_speech_language(),
@@ -1288,17 +1299,9 @@ def _render_topic_card(api_key: str | None, live_enabled: bool) -> None:
             type="primary",
             width="content",
         ):
-            # The companion asks the question — the visitor never "said" it,
-            # so it must not enter the chat as a user message.
-            st.session_state["chat_messages"].append(
-                {
-                    "role": "assistant",
-                    "content": topics[index],
-                    "mode": "topic-prompt",
-                    "ui_only": True,
-                    "speech_language": get_speech_language(),
-                }
-            )
+            # One tap starts the conversation for real: the prompt becomes the
+            # visitor's first message and the companion replies to it.
+            _append_user_message(topics[index], api_key, live_enabled)
             st.rerun()
 
 
@@ -1314,7 +1317,7 @@ def _synth(text: str, voice: str) -> bytes:
 def _play_message_button(message: dict, message_index: int) -> None:
     """Manual replay control shown when autoplay is off — audio is only
     synthesized on demand, which doubles as a data-saving mode."""
-    if st.session_state.get("tts_autoplay", True):
+    if st.session_state.get("tts_autoplay", False):
         return
     if message.get("role") != "assistant" or message.get("ui_only"):
         return
@@ -1340,14 +1343,29 @@ def _play_message_button(message: dict, message_index: int) -> None:
             st.warning(tr("tts_error"))
 
 
+def get_user_region() -> str:
+    """Explicit region choice driving emergency numbers — never the UI
+    language, because language is not location."""
+    region = st.session_state.get("user_region")
+    return region if region in ("cn", "hk", "other") else "cn"
+
+
+def _region_emergency_number() -> str:
+    return tr(f"emergency_{get_user_region()}")
+
+
+def _region_gas_numbers() -> str:
+    return tr(f"gas_numbers_{get_user_region()}")
+
+
 def _render_crisis_hotlines() -> None:
-    language = get_ui_language()
-    if language == "zh-Hans":
+    region = get_user_region()
+    if region == "cn":
         links = (
-            ("12356 · 心理援助", "tel:12356"),
+            ("12356 · 心理援助热线", "tel:12356"),
             ("120 · 急救", "tel:120"),
         )
-    elif language == "zh-Hant":
+    elif region == "hk":
         links = (
             ("2389 2222 · 撒瑪利亞防止自殺會", "tel:23892222"),
             ("2382 0000 · 生命熱線", "tel:23820000"),
@@ -1355,15 +1373,17 @@ def _render_crisis_hotlines() -> None:
             ("999 · 緊急求助", "tel:999"),
         )
     else:
-        links = (
-            ("988 · Call or text (US/Canada)", "tel:988"),
-            ("911 · Emergency (US/Canada)", "tel:911"),
-        )
+        links = ()
     st.caption(tr("crisis_hotlines_heading"))
+    if not links:
+        # A wrong number is worse than no button: "other" regions get honest
+        # guidance instead of a foreign hotline.
+        st.write(tr("hotlines_other_note"))
+        return
     columns = st.columns(min(2, len(links)))
     for index, (label, url) in enumerate(links):
         with columns[index % len(columns)]:
-            st.markdown(f"[{label}]({url})")
+            st.markdown(f"**[{label}]({url})**")
 
 
 def _render_conversation(api_key: str | None, live_enabled: bool) -> None:
@@ -1461,7 +1481,7 @@ def _autoplay_assistant_message(
     message: dict[str, str],
     message_index: int,
 ) -> None:
-    if not st.session_state.get("tts_autoplay", True):
+    if not st.session_state.get("tts_autoplay", False):
         return
     if st.session_state.get("tts_autoplay_pending") != message_index:
         return
@@ -2226,7 +2246,9 @@ def main() -> None:
         )
     if st.session_state.get("crisis_flagged"):
         st.markdown(
-            f'<div class="crisis-banner">{escape(tr("crisis_banner"))}</div>',
+            f'<div class="crisis-banner">'
+            f'{escape(tr("crisis_banner", emergency=_region_emergency_number()))}'
+            f"</div>",
             unsafe_allow_html=True,
         )
 
@@ -2271,33 +2293,11 @@ def main() -> None:
             st.rerun()
         render_observation_panel()
 
-    voice_clicked = video_clicked = False
-    sensor_ok = st.session_state.get("sensor_consent", False)
-    with st.bottom:
-        # Video and voice sit beside the text box as peers — no hidden menu.
-        # Each keyed wrapper becomes a flex child of the bottom row (see
-        # theme.py), ordered video first, then voice.
-        with st.container(key="video_call_btn"):
-            video_clicked = st.button(
-                f":material/videocam: {tr('video_call_short')}",
-                key="video_call_button",
-                disabled=not sensor_ok,
-                help=None if sensor_ok else tr("call_needs_sensor_consent"),
-                width="stretch",
-            )
-        with st.container(key="voice_call_btn"):
-            voice_clicked = st.button(
-                f":material/call: {tr('voice_call_short')}",
-                key="voice_call_button",
-                disabled=(not live_enabled) or not sensor_ok,
-                help=(
-                    tr("call_needs_key") if not live_enabled
-                    else (None if sensor_ok else tr("call_needs_sensor_consent"))
-                ),
-                width="stretch",
-            )
-    voice_clicked = voice_clicked or hero_voice
-    video_clicked = video_clicked or hero_video
+    # One set of call buttons only — the hero pair in the yard. Duplicated
+    # controls in the bottom bar looked tappable even when disabled and
+    # crowded the phone layout; the fixed bar now carries just the input.
+    voice_clicked = hero_voice
+    video_clicked = hero_video
     if not st.session_state.get("sensor_consent", False):
         voice_clicked = video_clicked = False
     if voice_clicked or video_clicked:

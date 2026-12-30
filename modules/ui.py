@@ -110,6 +110,30 @@ def _bump_scale(step: int) -> None:
     _save_a11y(a11y)
 
 
+def toggle_with_help(label: str, *, value: bool, key: str, help_text: str | None,
+                     disabled: bool = False, on_change=None) -> bool:
+    """Toggle whose explanation lives in a popover *outside* the switch.
+
+    Streamlit renders ``help=`` as a "?" inside the widget label — inside the
+    click zone — so reading the explanation used to flip the switch. That is
+    dangerous for consent toggles (upload, camera, family sharing). Here the
+    switch carries no tooltip at all and the "?" is a separate popover
+    button: tapping it can only open the explanation.
+    """
+    toggle_col, help_col = st.columns(
+        [4, 1], gap="small", vertical_alignment="center"
+    )
+    with toggle_col:
+        result = st.toggle(
+            label, value=value, key=key, disabled=disabled, on_change=on_change
+        )
+    with help_col:
+        if help_text:
+            with st.popover("?", width="content"):
+                st.write(help_text)
+    return result
+
+
 def render_accessibility() -> None:
     """Font-scale + high-contrast controls; persisted per visitor token."""
     a11y = _a11y_state()
