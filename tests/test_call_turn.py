@@ -86,7 +86,13 @@ def test_cloud_asr_disabled_path_replies_without_unbound_local_error(monkeypatch
     monkeypatch.setattr(st, "rerun", lambda **kwargs: None)
     try:
         _handle_call_utterance(
-            {"utterance": {"ts": 321, "dur_ms": 1200}},
+            {
+                "utterance": {
+                    "ts": 321,
+                    "text": "must not be trusted as local ASR",
+                    "dur_ms": 1200,
+                }
+            },
             api_key=None,
             live_enabled=False,
         )
@@ -102,11 +108,18 @@ def test_call_transcript_is_editable_before_it_enters_chat(monkeypatch) -> None:
     from modules import home
 
     st.session_state.clear()
-    st.session_state["cloud_asr_consent"] = False
+    st.session_state["cloud_asr_consent"] = True
     st.session_state["asr_duration_ms"] = 0
     monkeypatch.setattr(st, "rerun", lambda **kwargs: None)
     monkeypatch.setattr(home, "_synth", lambda *args, **kwargs: b"audio")
     monkeypatch.setattr(home, "_attach_speech_metric", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        home,
+        "transcribe_audio",
+        lambda audio, api_key: home.TranscriptionResult(
+            text="庄严的罐子", duration_ms=2800
+        ),
+    )
     seen_text = []
 
     def fake_append(text, *args, **kwargs):
@@ -119,7 +132,7 @@ def test_call_transcript_is_editable_before_it_enters_chat(monkeypatch) -> None:
     monkeypatch.setattr(home, "_append_user_message", fake_append)
     utterance = {
         "ts": 987,
-        "text": "庄严的罐子",
+        "pcm": base64.b64encode(_make_wav_pcm16(seconds=2.8)).decode("ascii"),
         "dur_ms": 2800,
     }
     try:

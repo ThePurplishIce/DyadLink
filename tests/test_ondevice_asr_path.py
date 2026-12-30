@@ -1,19 +1,10 @@
-"""Server-side handling of utterances transcribed on-device.
-
-When the browser's recognizer is ready, the utterance payload carries
-``text`` instead of ``pcm`` — the audio never leaves the device. The
-server must use that text directly (validated like any client input),
-skip the ASR API entirely, and still accept client-computed vocal
-features within physiological ranges.
-"""
+"""Call utterances use DeepSeek ASR; client text is not an ASR result."""
 
 import base64
 import io
 import wave
 
 import numpy as np
-import pytest
-
 from modules.home import _valid_client_vocal
 
 
@@ -83,22 +74,7 @@ class TestValidClientVocal:
 
 
 class TestUtterancePayloadShapes:
-    """The routing contract in modules/home._handle_call_utterance."""
-
-    def test_text_payload_validated(self):
-        # whitespace-only and overlong text are rejected/trimmed server-side
-        long_text = "甲" * 700
-        utterance = {"text": long_text, "ts": 1, "dur_ms": 3000}
-        local = utterance.get("text")
-        if isinstance(local, str):
-            local = local.strip()[:600] or None
-        assert local is not None and len(local) == 600
-
-        utterance = {"text": "   ", "ts": 1}
-        local = utterance.get("text")
-        if isinstance(local, str):
-            local = local.strip()[:600] or None
-        assert local is None  # falls through to pcm path (absent → dropped)
+    """Audio is the only unconfirmed call transcription payload."""
 
     def test_pcm_roundtrip_still_works(self):
         wav = _wav_bytes()

@@ -1738,20 +1738,15 @@ def _handle_call_utterance(
             # chat message sent mid-call); fall back to an app-scoped rerun.
             st.rerun()
 
-    # Two mutually exclusive payload shapes: {text} means the browser's
-    # on-device recognizer already transcribed the clip and the audio never
-    # left the device; {pcm} means server-side ASR is needed. Validate the
-    # client text like any other untrusted input.
+    # New call clients send audio for DeepSeek ASR; never accept a client-side
+    # ASR result as a substitute. The only accepted text here is the user's
+    # confirmation of a transcript already returned by the server.
     if is_confirmed:
         local_text = str(confirmed.get("text", "")).strip()[:600] or None
         if local_text is None:
             return
     else:
-        local_text = utterance.get("text")
-        if isinstance(local_text, str):
-            local_text = local_text.strip()[:600] or None
-        else:
-            local_text = None
+        local_text = None
 
     audio_bytes = b""
     spec_entry = None
@@ -2394,10 +2389,8 @@ def main() -> None:
                         # types out in chat and is read aloud per the autoplay
                         # setting — the voice input only changes how the user
                         # spoke, not how the companion answers.
-                        # The acoustic branch may look at *this* user's
-                        # server-transcribed clip only.  Browser-local ASR
-                        # takes the other branch above and never sets
-                        # audio_bytes here, so it stays text-only.
+                        # The acoustic branch only sees this user's clip
+                        # after consented DeepSeek ASR and transcript review.
                         voice_features = st.session_state.pop("pending_vocal", None)
                         turn_id = uuid.uuid4().hex[:12]
                         _append_user_message(

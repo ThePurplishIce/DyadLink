@@ -12,13 +12,13 @@ from modules.i18n import render_language_selector, tr
 from modules.ui import render_brand
 
 
-CONSENT_SESSION_KEY = "external_processing_consent_v4"
+CONSENT_SESSION_KEY = "external_processing_consent_v5"
 CONSENT_TERMINATED_KEY = "external_processing_consent_terminated"
-CLOUD_ASR_CONSENT_VERSION = 1
+CLOUD_ASR_CONSENT_VERSION = 2
 
 
 def _load_cloud_asr_consent(settings: dict) -> bool:
-    """Require an explicit opt-in after the merged-consent rollout."""
+    """Require explicit consent for the cloud-only call transcription path."""
     if settings.get("cloud_asr_consent_version") != CLOUD_ASR_CONSENT_VERSION:
         settings["cloud_asr_consent"] = False
         settings["cloud_asr_consent_version"] = CLOUD_ASR_CONSENT_VERSION
@@ -63,6 +63,8 @@ def _clear_conversation_state() -> None:
         "cloud_asr_consent",
         "cloud_asr_consent_toggle",
         "consent_check_cloud_asr",
+        "cloud_asr_consent_toggle_v2",
+        "consent_check_cloud_asr_v2",
         "auto_memory_log",
         "informant_report",
         "informant_report_turn",
@@ -135,11 +137,20 @@ def render_required_consent() -> None:
     if st.session_state.get(CONSENT_SESSION_KEY):
         return
     if read_consent_state() == "1":
-        st.session_state[CONSENT_SESSION_KEY] = True
         settings = session_store.get_settings(current_token())
-        st.session_state["sensor_consent"] = bool(settings.get("sensor_consent", False))
-        st.session_state["cloud_asr_consent"] = _load_cloud_asr_consent(settings)
-        return
+        # The previous consent only allowed DeepSeek as a fallback when the
+        # local model was unavailable. Cloud ASR is now the sole call path,
+        # so require a fresh, explicit voice-upload choice before restoring
+        # consented use of the app.
+        if settings.get("cloud_asr_consent_version") == CLOUD_ASR_CONSENT_VERSION:
+            st.session_state[CONSENT_SESSION_KEY] = True
+            st.session_state["sensor_consent"] = bool(
+                settings.get("sensor_consent", False)
+            )
+            st.session_state["cloud_asr_consent"] = bool(
+                settings.get("cloud_asr_consent", False)
+            )
+            return
 
     with st.container(key="consent_panel"):
         render_language_selector(in_sidebar=False)
@@ -164,7 +175,7 @@ def render_required_consent() -> None:
         )
         cloud_asr_consent = st.checkbox(
             tr("consent_check_cloud_asr"),
-            key="consent_check_cloud_asr",
+            key="consent_check_cloud_asr_v2",
             value=False,
             help=tr("cloud_asr_toggle_help"),
         )
@@ -257,7 +268,7 @@ def render_consent_controls() -> None:
         cloud_new = st.toggle(
             tr("cloud_asr_toggle"),
             value=cloud_now,
-            key="cloud_asr_consent_toggle",
+            key="cloud_asr_consent_toggle_v2",
             help=tr("cloud_asr_toggle_help"),
         )
         if cloud_new != cloud_now:

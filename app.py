@@ -4,7 +4,6 @@ from modules.auth import render_auth_controls, sync_auth_token
 from modules.browser_history import persist_token
 from modules.consent import render_consent_controls, render_required_consent
 from modules.i18n import render_language_selector, restore_language_preference, tr
-from modules.ondevice_asr import ensure_bundle_async
 from modules.ui import render_accessibility, render_global_styles
 
 
@@ -15,7 +14,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 render_global_styles()
-ensure_bundle_async()
 persist_token()
 sync_auth_token()
 restore_language_preference()

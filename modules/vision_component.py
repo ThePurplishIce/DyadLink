@@ -622,7 +622,7 @@ def _load_js() -> str:
     # module so main.js can use createAvatar()/loadThree().
     return "\n".join(
         (_JS_DIR / name).read_text(encoding="utf-8")
-        for name in ("avatar.js", "ondevice_asr.js", "main.js")
+        for name in ("avatar.js", "main.js")
     )
 
 

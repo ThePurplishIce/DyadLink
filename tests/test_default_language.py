@@ -23,7 +23,7 @@ def test_fresh_session_is_simplified_chinese() -> None:
         labels = [button.label for button in app.button]
         assert "同意并进入" in labels
         cloud_consent = next(
-            c for c in app.checkbox if c.key == "consent_check_cloud_asr"
+            c for c in app.checkbox if c.key == "consent_check_cloud_asr_v2"
         )
         assert cloud_consent.value is False
         next(c for c in app.checkbox if c.key == "consent_check_text").set_value(True).run(timeout=25)

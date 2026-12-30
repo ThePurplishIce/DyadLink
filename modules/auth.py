@@ -669,7 +669,7 @@ def logout_to_fresh_token() -> None:
 
 def render_auth_controls() -> None:
     """Sidebar optional login/register UI."""
-    if not st.session_state.get("external_processing_consent_v4"):
+    if not st.session_state.get("external_processing_consent_v5"):
         return
     account = current_account()
     with st.sidebar:

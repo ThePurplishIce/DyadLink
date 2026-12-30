@@ -420,9 +420,8 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
   // cross 1s, and cutting there loses exactly the content this app exists
   // to observe. Slow-speech mode (settings) extends it further.
   const vadCutoffMs = cfg.slowSpeech ? 2400 : 1500;
-  // Server-side transcription requires the user's explicit cloud-ASR
-  // consent. Without it the clips must never leave the device — the turn
-  // is dropped with an explanation instead of uploaded.
+  // Every call uses DeepSeek ASR. Without explicit upload consent the
+  // captured clip stays on-device and the turn is not sent.
   const cloudAsrOk = cfg.cloudAsrConsent !== false;
   const qualityCanvas = document.createElement("canvas");
   qualityCanvas.width = 32;
@@ -1212,11 +1211,6 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
     showError(null);
     startBtn.disabled = true;
     initAvatar();
-    // Start fetching the on-device recognizer in the background: by the
-    // second or third utterance the audio usually stays local. Until it
-    // is ready the server ASR path covers every turn, so nothing is lost
-    // either way.
-    if (callMode && window.DlvAsr) window.DlvAsr.kickoff();
     micOn = true;
     camOn = videoOn;
     spkOn = true;
@@ -1681,8 +1675,8 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
       // it and falls through to normal VAD so the new utterance is caught.
       // A higher threshold + 500ms hold guards against TTS echo through
       // open speakers false-triggering an interrupt.
-      const bargeThr = Math.max(vad.noise * 4.0, 0.025);
-      const bargeVoice = (voice || 0) > 0.28;
+      const bargeThr = Math.max(vad.noise * 4.0, 0.03);
+      const bargeVoice = (voice || 0) > 0.3;
       if (
         rms != null &&
         isFinite(rms) &&
@@ -1734,7 +1728,7 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
       // pre-roll candidate and require repeated speech-like periodicity.
       // This still preserves unvoiced consonant onsets because the clip
       // begins 200ms before the candidate and waits briefly for a vowel.
-      const candidateThr = Math.max(vad.noise * 1.8, 0.010);
+      const candidateThr = Math.max(vad.noise * 2.0, 0.012);
       const candidateEnergy = rms > candidateThr;
       if (candidateEnergy) {
         if (
@@ -1764,18 +1758,14 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
         vad.startCandidateVoicedRun = 0;
       }
       const confirmed =
-        vad.startCandidateVoicedRun >= 2 ||
-        (vad.startCandidateTicks >= 5 &&
-          vad.startCandidateVoiced >= 2 &&
-          rms > Math.max(vad.noise * 2.4, 0.016));
+        vad.startCandidateVoicedRun >= 5 ||
+        (vad.startCandidateTicks >= 8 &&
+          vad.startCandidateVoiced >= 4 &&
+          rms > Math.max(vad.noise * 2.8, 0.018));
       if (confirmed) {
         vad.inSpeech = true;
         vad.speechTicks = vad.startCandidateTicks;
         vad.silenceTicks = 0;
-        vad.specStarted = false;
-        vad.specPromise = null;
-        vad.specTs = 0;
-        vad.specInvalid = false;
         vad.voicedTicks = vad.startCandidateVoiced;
         vad.unvoicedTicks = Math.max(
           0,
@@ -1818,7 +1808,6 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
       vad.speechTicks += 1;
     }
     if (vad.activeRun >= 2) {
-      if (vad.specStarted && vad.silenceTicks > 0) vad.specInvalid = true;
       vad.silenceTicks = 0;
     } else {
       vad.silenceTicks += 1;
@@ -1840,18 +1829,6 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
       vad.startCandidateVoiced = 0;
       vad.startCandidateVoicedRun = 0;
       return;
-    }
-    // Speculative turn-end: once silence passes 500ms the turn is very
-    // likely over (the cutoff is 1000ms). Start transcription NOW — the
-    // trailing silence is trimmed from the clip either way, so the audio
-    // content cannot change anymore — and the ASR cost hides entirely
-    // behind the remaining silence window instead of adding to it.
-    if (silenceMs >= 500 && !vad.specStarted && vad.speechTicks * TICK_MS >= 350) {
-      vad.specStarted = true;
-      vad.specSeg = pcmTotal;  // segment marker: speech end sample at spec time
-      try {
-        speculativelyTranscribe();
-      } catch (err) { /* ignore */ }
     }
     const durS = (pcmTotal - vad.speechStartSample) / audioCtx.sampleRate;
     if ((silenceMs >= vadCutoffMs && speechMs >= 350) || durS >= 30) {
@@ -1895,36 +1872,6 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
       off += p.length;
     }
     return merged;
-  }
-
-  // Speculative turn-end transcription. Fires once per segment when silence
-  // crosses 500ms (the cutoff is 1000ms): the speech content cannot change
-  // anymore because trailing silence is trimmed either way, so starting ASR
-  // now hides its cost behind the remaining silence window. If speech
-  // resumes, the result is discarded (specInvalid) and a fresh clip is used.
-  function speculativelyTranscribe() {
-    if (!audioCtx || !pcmTapOk) return;
-    const silenceSamples = Math.floor((vad.silenceTicks * TICK_MS / 1000) * audioCtx.sampleRate);
-    const endSample = Math.max(
-      vad.speechStartSample + Math.floor(audioCtx.sampleRate * 0.2),
-      pcmTotal - silenceSamples,
-    );
-    const startSample = Math.max(
-      0,
-      Math.min(vad.speechStartSample, endSample - audioCtx.sampleRate * 31),
-    );
-    const merged = mergePcmRange(startSample, endSample);
-    if (!merged || merged.length < audioCtx.sampleRate * 0.35) return;
-    const pcm16 = resampleTo16k(merged, audioCtx.sampleRate);
-    const asr = window.DlvAsr;
-    if (asr && asr.state === "ready") {
-      vad.specTs = Date.now();
-      const f32 = new Float32Array(pcm16.length);
-      for (let i = 0; i < pcm16.length; i++) f32[i] = pcm16[i] / 32768.0;
-      // The promise resolves while the silence window finishes; emit awaits it.
-      vad.specPromise = asr.transcribe(f32);
-      vad.specLocal = true;
-    }
   }
 
   function emitUtterance() {
@@ -2056,7 +2003,6 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
   }
 
   function emitUtteranceInner() {
-    const preexistingWait = vad.awaitingReply;
     const trailingSilenceTicks = vad.silenceTicks;
     const voiceTicks = vad.voicedTicks + vad.unvoicedTicks;
     const periodicityRatio = voiceTicks ? vad.voicedTicks / voiceTicks : null;
@@ -2105,13 +2051,8 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
       vocal.periodicity_ratio = r3(periodicityRatio);
     }
 
-    // Privacy-first transcription routing: once the on-device recognizer
-    // is ready, only text crosses the network. Until then — or if the
-    // device can't run the model — the clip goes to the server-side ASR
-    // the user consented to. The two payloads are mutually exclusive:
-    // {text} means the audio stayed here, {pcm} means it didn't.
-    // Duration reflects the trimmed speech region, not the raw ring merge —
-    // otherwise every metric downstream inherits the padding.
+    // Calls always use DeepSeek ASR. The audio payload is sent only when
+    // the user has explicitly enabled voice-upload consent.
     const durMs = Math.round((pcm16.length / 16000) * 1000);
     const tsNow = Date.now();
     const sendServer = () => {
@@ -2124,74 +2065,14 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
         visual: turnFace || undefined,
       });
     };
-    const asr = window.DlvAsr;
-    const sendLocal = (text) => {
-      if (typeof text === "string" && !text.trim()) {
-        // Recognizer heard nothing intelligible — most likely noise that
-        // passed the voicing gate. Uploading an empty turn would make the
-        // server attempt ASR on missing audio and reply with a confusing
-        // service error. Treat it as a noise abort instead.
-        console.log("[dlv] empty transcription, dropping noise turn");
-        // Only release the wait when THIS turn owns it — clearing a prior
-        // turn's in-flight wait would strand its reply forever.
-        if (!preexistingWait) vad.awaitingReply = false;
-        flushTurnQueue();
-        if (running) callCaption();
-        return;
-      }
-      if (text === null || text === undefined) {
-        // Local inference failed — fall back to the server clip upload
-        // rather than silently dropping the user's turn.
-        sendServer();
-        return;
-      }
-      emitPayload({
-        text: text,
-        ts: tsNow,
-        dur_ms: durMs,
-        vocal: vocal || undefined,
-        visual: turnFace || undefined,
-        local: 1,
-      });
-    };
-    if (asr && asr.state === "ready") {
-      if (vad.specPromise && vad.specLocal && !vad.specInvalid) {
-        // Speculative transcription of the same content started mid-silence;
-        // it is usually already finished — the ASR latency never surfaces.
-        vad.specPromise.then(sendLocal);
-      } else {
-        const f32 = new Float32Array(pcm16.length);
-        for (let i = 0; i < pcm16.length; i++) f32[i] = pcm16[i] / 32768.0;
-        asr.transcribe(f32).then(sendLocal);
-      }
-    } else if (vad.specTs && !vad.specLocal && !vad.specInvalid && cloudAsrOk) {
-      // The clip already went up mid-silence and server-side ASR is running
-      // or done — reference it instead of uploading the same bytes again.
-      const wavFinal = encodeWavPcm16(pcm16, 16000);
-      emitPayload({
-        spec_ts: vad.specTs,
-        pcm: bytesToBase64(wavFinal),
-        ts: tsNow,
-        dur_ms: durMs,
-        vocal: vocal || undefined,
-        visual: turnFace || undefined,
-      });
-    } else if (cloudAsrOk) {
-      if (asr && asr.state === "idle") asr.kickoff();
+    if (cloudAsrOk) {
       sendServer();
     } else {
-      // No on-device recognizer and no cloud consent: the audio stays here
-      // and the turn cannot be transcribed. Say so — silence reads as the
-      // app ignoring the user.
-      if (asr && asr.state === "idle") asr.kickoff();
+      // Never upload without explicit consent.
       vad.awaitingReply = false;
-      setCaption(L.cloud_asr_needed || "Cloud transcription is off — enable it in settings or wait for on-device recognition");
+      setCaption(L.cloud_asr_needed || "Voice transcription needs permission to upload audio to DeepSeek.");
       if (running) callCaption();
     }
-    vad.specPromise = null;
-    vad.specTs = 0;
-    vad.specStarted = false;
-    vad.specInvalid = false;
     vad.turnSentAt = performance.now() - trailingSilenceTicks * TICK_MS;
     vad.speechStartSample = 0;
     vad.speechStartTs = 0;
@@ -2223,36 +2104,21 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
     setStateValue("utterance", obj);
   }
 
-  // Voice privacy posture is dynamic: the on-device recognizer can become
-  // ready mid-call, at which point transcription silently moves local.
-  // The chip must tell the truth at every moment, not just at call start.
+  // Show the active transcription path continuously; call mode always uses
+  // DeepSeek when voice-upload consent is on.
   const voicepathEl = els[".dlv-voicepath"];
   let voicepathShown = "";
   function updateVoicepath() {
     if (!voicepathEl || !callMode) return;
-    const asr = window.DlvAsr;
-    const st = asr ? asr.state : "idle";
-    let label = "";
-    let local = false;
-    if (st === "ready") {
-      label = L.vp_local || "Voice: on-device";
-      local = true;
-    } else if (st === "loading") {
-      label = L.vp_loading || "Voice: cloud (on-device model downloading)";
-      const prog = asr && typeof asr.progress === "number" ? asr.progress : null;
-      if (prog != null && prog > 0) {
-        label = `${label} ${Math.round(prog * 100)}%`;
-      } else if (asr && asr.loadedBytes > 1048576) {
-        label = `${label} ${Math.round(asr.loadedBytes / 1048576)} MB`;
-      }
-    } else if (running) {
-      label = L.vp_cloud || "Voice: cloud";
-    }
+    const label = running
+      ? (cloudAsrOk
+          ? (L.vp_cloud || "Speech recognition: DeepSeek (audio uploaded)")
+          : (L.vp_off || "Speech recognition off — upload consent needed"))
+      : "";
     if (label !== voicepathShown) {
       voicepathShown = label;
       voicepathEl.hidden = !label;
       voicepathEl.textContent = label;
-      voicepathEl.classList.toggle("local", local);
     }
   }
 
