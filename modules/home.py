@@ -51,6 +51,7 @@ from modules.crisis import (
     crisis_event,
     detects_ambiguous_crisis,
     detects_crisis,
+    detects_fire_hazard,
     detects_gas_hazard,
 )
 from modules.pii_guard import detect_pii
@@ -607,6 +608,31 @@ def _attach_text_metrics(content: str) -> None:
         )
 
 
+def _record_household_hazard(clean_content: str, kind: str) -> None:
+    """Gas/fire hazards are family-visible safety events too — filed under a
+    separate household category so families never mistake them for self-harm,
+    with the same immediacy: time, original quote, no waiting for summaries.
+    """
+    events = st.session_state.setdefault("crisis_events", [])
+    event = crisis_event(clean_content, category="household")
+    event["hazard_kind"] = kind
+    events.append(event)
+    session_store.save_extra(current_token(), "crisis_events", events)
+    note = {
+        "id": uuid.uuid4().hex[:12],
+        "theme": tr("household_note_theme"),
+        "summary": tr("household_observation_note"),
+        "ecog_dimension": "none",
+        "risk_flag": "concern",
+        "source_quote": event["quote"],
+        "created_at": time.time(),
+        "source": "local_safety_rule",
+    }
+    notes = st.session_state.setdefault("auto_memory_log", [])
+    notes.append(note)
+    session_store.save_extra(current_token(), "memory_log", notes)
+
+
 def _append_user_message(
     content: str,
     api_key: str | None,
@@ -653,7 +679,7 @@ def _append_user_message(
         session_store.save_extra(current_token(), "crisis_events", events)
         note = {
             "id": uuid.uuid4().hex[:12],
-            "theme": "安全关注",
+            "theme": tr("safety_note_theme"),
             "summary": tr("crisis_observation_note"),
             "ecog_dimension": "medication"
             if event["mentions_medication"]
@@ -676,8 +702,10 @@ def _append_user_message(
         st.session_state["chat_messages"].append(
             {
                 "role": "assistant",
-                "content": tr(
-                    "crisis_response_means" if means_hit else "crisis_response"
+                "content": (
+                    tr("crisis_response_means", number=_region_emergency_number())
+                    if means_hit
+                    else tr("crisis_response")
                 ),
                 "mode": "crisis",
                 "scope_blocked": True,
@@ -708,7 +736,30 @@ def _append_user_message(
         )
         return
 
+    if detects_fire_hazard(clean_content):
+        _record_household_hazard(clean_content, "fire")
+        st.session_state["chat_messages"].append(
+            {"role": "user", "content": clean_content, "scope_blocked": True}
+        )
+        st.session_state["chat_messages"].append(
+            {
+                "role": "assistant",
+                "content": tr(
+                    "fire_emergency_response",
+                    numbers=tr(f"fire_numbers_{get_user_region()}"),
+                ),
+                "mode": "fire-guard",
+                "scope_blocked": True,
+                "speech_language": get_speech_language(),
+            }
+        )
+        st.session_state["tts_autoplay_pending"] = (
+            len(st.session_state["chat_messages"]) - 1
+        )
+        return
+
     if detects_gas_hazard(clean_content):
+        _record_household_hazard(clean_content, "gas")
         st.session_state["chat_messages"].append(
             {"role": "user", "content": clean_content, "scope_blocked": True}
         )
@@ -2183,6 +2234,29 @@ def main() -> None:
     with conversation:
         _render_conversation(api_key, live_enabled)
 
+    # The hero buttons vanish with the empty-state yard, but joining a call
+    # must stay one tap away once the conversation has started: a compact
+    # pair rides above the input bar instead.
+    inline_voice = inline_video = False
+    if st.session_state["chat_messages"]:
+        sensor_ok = bool(st.session_state.get("sensor_consent", False))
+        with st.container(key="inline_call_row"):
+            inline_voice_col, inline_video_col = st.columns(2, gap="small")
+            with inline_voice_col:
+                inline_voice = st.button(
+                    f":material/call: {tr('sx_cta_voice')}",
+                    key="inline_voice_cta",
+                    disabled=(not live_enabled) or not sensor_ok,
+                    width="stretch",
+                )
+            with inline_video_col:
+                inline_video = st.button(
+                    f":material/videocam: {tr('sx_cta_video')}",
+                    key="inline_video_cta",
+                    disabled=not sensor_ok,
+                    width="stretch",
+                )
+
     if st.session_state["user_turns"] >= SUMMARY_BUTTON_AFTER_TURNS:
         if st.button(
             tr("summary_button"),
@@ -2221,8 +2295,8 @@ def main() -> None:
     # One set of call buttons only — the hero pair in the yard. Duplicated
     # controls in the bottom bar looked tappable even when disabled and
     # crowded the phone layout; the fixed bar now carries just the input.
-    voice_clicked = hero_voice
-    video_clicked = hero_video
+    voice_clicked = hero_voice or inline_voice
+    video_clicked = hero_video or inline_video
     if not st.session_state.get("sensor_consent", False):
         voice_clicked = video_clicked = False
     if voice_clicked or video_clicked:

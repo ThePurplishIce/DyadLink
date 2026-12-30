@@ -282,22 +282,33 @@ _VISION_CSS = """
 @media (min-width: 761px) and (max-height: 820px) {
   .dlv-topbar { margin-bottom: 0.4rem; }
   .dlv-panel { gap: 0.4rem; padding: 0.5rem; }
-  .dlv-wave { height: 1.8rem; }
-  .dlv-voice { padding: 0.4rem 0.6rem 0.3rem; }
+  .dlv-wave { height: 1.2rem; }
+  .dlv-voice { padding: 0.3rem 0.6rem 0.2rem; }
   .dlv-meters { gap: 0.15rem 0.9rem; }
   .dlv-ctl-lbl { display: none; }
   .dlv-ctl { width: 3.4rem; }
-  .dlv-controlbar { margin-top: 0.5rem; padding: 0.4rem 1rem; gap: 0.7rem; }
+  .dlv-controlbar { margin-top: 0.4rem; padding: 0.35rem 1rem 0.3rem; gap: 0.7rem; }
   .dlv-round { width: 2.7rem; height: 2.7rem; }
   .dlv-start, .dlv-stop { width: 3rem; height: 3rem; }
   .dlv-note { display: none; }
   .dlv-aux { margin-top: 0.2rem; }
+  /* The stage is the tall piece: at ~766px windows the control bar used to
+     end up below the fold. Tiles become compact and fixed so the whole
+     call — video, voice, controls — fits without any scrolling. */
+  .dlv-self-tile { height: 150px !important; }
+  .dlv-avatar-tile { min-height: 0 !important; max-height: 150px; }
+  .dlv-tile { aspect-ratio: auto; }
+  .dlv-stage { max-height: 150px; }
+}
+@media (min-width: 761px) and (max-height: 640px) {
+  .dlv-self-tile { height: 110px !important; }
+  .dlv-avatar-tile { max-height: 110px; }
+  .dlv-stage { max-height: 110px; }
 }
 @media (min-width: 761px) and (max-height: 640px) {
   .dlv-meters { grid-template-columns: repeat(4, 1fr); gap: 0.1rem 0.8rem; }
   .dlv-m { grid-template-columns: auto 1fr; }
   .dlv-m em { display: none; }
-  .dlv-self-tile { height: clamp(130px, calc(100dvh - 430px), 470px); }
 }
 
 /* ---- phones: analysis collapses into a bottom drawer ---- */

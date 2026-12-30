@@ -287,6 +287,13 @@ div[data-testid="stChatInput"] textarea::placeholder { color: var(--muted) !impo
   box-shadow: 0 5px 0 #861d17 !important;
 }
 [class*="st-key-history_del_yes_"] .stButton button *, .st-key-obs_delete_yes button * { color: #fff !important; }
+/* the compact always-available call pair above the input bar */
+.st-key-inline_call_row .stButton button { min-height: 3.1rem !important; }
+.st-key-inline_call_row .stButton button p { font-size: 1.05rem !important; }
+.st-key-inline_voice_cta button:not(:disabled), .st-key-inline_video_cta button:not(:disabled) {
+  background: var(--paper) !important;
+}
+
 button[data-testid="stAudioInputActionButton"] { width: 3.8rem !important; height: 3.8rem !important; border-radius: 50% !important; background: var(--leaf) !important; color: #fff !important; border: none !important; }
 
 /* ---------- notebook drawer ---------- */
@@ -297,6 +304,10 @@ body .st-key-obs_drawer_btn.st-key-obs_drawer_btn button p { font-size: 1.15rem;
 .obs-open-marker { display: none; }
 .st-key-observation_drawer { position: fixed; top: 0; right: 0; height: 100dvh; width: var(--drawer-w); padding: 4.4rem 1.1rem 1.4rem; flex-wrap: nowrap !important; border-left: 4px solid var(--wood); background: var(--cream); transform: translateX(108%); transition: transform 0.3s cubic-bezier(.2, .8, .2, 1); overflow-y: auto; z-index: 999992; }
 body:has(.obs-open-marker) .st-key-observation_drawer { transform: translateX(0); }
+@media (min-width: 900px) {
+  body:has(.obs-open-marker) .stMainBlockContainer { margin-right: calc(var(--drawer-w) + 1rem); max-width: none; }
+  body:has(.obs-open-marker) [data-testid="stBottomBlockContainer"] { right: calc(var(--drawer-w) + 0.5rem) !important; }
+}
 body:has(.obs-open-marker) .st-key-obs_drawer_btn { right: var(--drawer-w); z-index: 999993; }
 
 /* ---------- consent ---------- */
@@ -337,6 +348,15 @@ body:has(.obs-open-marker) .st-key-obs_drawer_btn { right: var(--drawer-w); z-in
   }
 }
 @media (max-width: 640px) {
+  .st-key-consent_panel [data-testid="stHorizontalBlock"]:has(.st-key-accept_external_processing) {
+    flex-direction: column !important; gap: 0.6rem !important;
+  }
+  .st-key-consent_panel [data-testid="stHorizontalBlock"]:has(.st-key-accept_external_processing) [data-testid="stColumn"] {
+    width: 100% !important; flex: none !important;
+  }
+  .st-key-consent_panel { padding-bottom: 3.4rem !important; }
+  .stMainBlockContainer:has(.st-key-consent_panel) { padding-bottom: 4rem !important; }
+
   .stMainBlockContainer:has(.st-key-consent_panel) { max-height: calc(100dvh - 1rem); margin: 0.3rem 0.2rem; }
   /* keep the action row clear of the Streamlit hosted-app badge */
   .st-key-consent_panel [data-testid="stHorizontalBlock"]:has(.st-key-accept_external_processing) { padding-right: 4.5rem; }
@@ -348,17 +368,17 @@ body:has(.obs-open-marker) .st-key-obs_drawer_btn { right: var(--drawer-w); z-in
   .stMainBlockContainer { margin-top: 10rem; }
 }
 @media (max-width: 640px) {
-  .stMainBlockContainer { margin: 9.8rem 0.4rem 0; padding: 1rem 0.8rem calc(8rem + env(safe-area-inset-bottom, 0px)) !important; }
+  .stMainBlockContainer { margin: 9.8rem 0.4rem 0; padding: 1rem 0.8rem calc(11rem + env(safe-area-inset-bottom, 0px)) !important; }
   .st-key-dock { gap: 0.25rem !important; }
   .st-key-dock a { padding: 0.2rem 0.55rem; }
   .st-key-dock a p { font-size: 0.95rem !important; }
   .st-key-dock a > span:has([data-testid="stIconMaterial"]) { display: none; }
-  .bz-friendspace { height: 30vh; margin-bottom: -1.6rem; }
+  .bz-friendspace { height: 26vh; margin-bottom: -1.2rem; }
   .st-key-yard .st-key-hero_actions, .st-key-yard [data-testid="stHorizontalBlock"] { position: relative; z-index: 1; }
   body .st-key-obs_drawer_btn.st-key-obs_drawer_btn button p { font-size: 0.95rem; }
   .st-key-hero_actions [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 0.5rem !important; }
   .st-key-hero_actions [data-testid="stColumn"] { min-width: 0 !important; }
-  .bz-bubble { margin: 0; padding: 0.5rem 0.9rem; }
+  .bz-bubble { margin: 0 0 0.7rem; padding: 0.5rem 0.9rem; }
   .bz-bubble h1 { font-size: 1.4rem; text-align: center; }
   .bz-bubble p { display: none; }
   .bz-bubble::before { display: none; }

@@ -175,7 +175,7 @@ def main() -> None:
         st.warning(tr("history_clear_confirm"))
         confirm_col, cancel_col = st.columns(2)
         with confirm_col:
-            if st.button(tr("history_clear_yes"), key="history_clear_yes", type="primary"):
+            if st.button(tr("history_clear_yes"), key="history_clear_yes"):
                 clear_browser_history()
                 st.session_state.pop("history_confirm_clear", None)
                 st.session_state["history_notice"] = tr("history_cleared")

@@ -54,6 +54,23 @@ _NEGATED = re.compile(
     re.IGNORECASE,
 )
 
+
+# Idiomatic hyperbole and the "missing you" idiom are not crises:
+#   "笑到我想死" (laughed so hard), "热到想死", "累到想死" — degree hyperbole
+#   "我想死佢喇" / "我想死她啦" — Cantonese/Mandarin "I miss her terribly"
+# States that can accompany genuine despair (痛/哭/難受/氣/嚇) are excluded
+# from the idiom list on purpose: better one extra kind reply than a miss.
+_IDIOM = re.compile(
+    r"(?:笑|熱|热|累|攰|忙|餓|饿|睏|困|悶|闷|煩|烦|開心|开心|爽|high)"
+    r".{0,2}到(?:我)?想死|"
+    r"想死(?:你|佢|她|他|它)(?:喇|啦|了|啊|呀|囉|啰)?|"
+    r"掛住.{0,4}掛到死|"
+    r"(?:dying to (?:see|meet|go|eat|hear|watch|visit|talk)|"
+    r"die laughing|dying of laughter|laughed? (?:myself )?to death|"
+    r"miss (?:you|her|him|them) (?:so much )?(?:it hurts)?to death)",
+    re.IGNORECASE,
+)
+
 _AMBIGUOUS = re.compile(
     r"活得好累|活得很累|做人好累|做人很累|不想面對明天|不想面对明天|"
     r"人生沒方向|人生没有方向|看不到希望|覺得沒有希望|觉得没有希望|"
@@ -96,7 +113,8 @@ def detects_crisis(text: str) -> bool:
     normalized = unicodedata.normalize("NFKC", text or "").strip()
     if not _CRISIS.search(normalized):
         return False
-    stripped = _NEGATED.sub("", normalized)
+    stripped = _IDIOM.sub("", normalized)
+    stripped = _NEGATED.sub("", stripped)
     return bool(_CRISIS.search(stripped))
 
 
@@ -110,7 +128,7 @@ def confirms_crisis_check(text: str) -> bool:
     return bool(_AFFIRMATIVE.fullmatch(normalized))
 
 
-def crisis_event(text: str) -> dict[str, object]:
+def crisis_event(text: str, category: str = "self_harm") -> dict[str, object]:
     """Build deterministic facts for an immediate family-facing safety note."""
     normalized = unicodedata.normalize("NFKC", text or "").strip()
     # The stored quote keeps the speaker's original characters — NFKC would
@@ -123,6 +141,7 @@ def crisis_event(text: str) -> dict[str, object]:
         "quote": original[:600],
         "mentions_medication": bool(_MEDICATION.search(normalized)),
         "mentions_means": bool(_MEANS.search(normalized)),
+        "category": category,
     }
 
 
@@ -175,6 +194,24 @@ def classify_crisis_with_model(api_key: str | None, text: str) -> bool:
     except Exception:
         return False
     return isinstance(raw, str) and raw.strip().upper().startswith("YES")
+
+
+_FIRE_HAZARD = re.compile(
+    r"燒糊|烧糊|燒焦|烧焦|燒乾|烧干|燒干|煲糊|起火|著火|着火|失火|火警|火烛|火燭|"
+    r"滿屋煙|满屋烟|滿屋都是煙|满屋都是烟|全屋煙|全屋烟|一屋煙|一屋烟|"
+    r"到處都是煙|到处都是烟|周围都係煙|"
+    r"(?:廚房|厨房|屋企|家里|家裡|房間|房间).{0,10}(?:冒煙|冒烟|好大火煙|煙霧)|"
+    r"(?:冒煙|冒烟).{0,6}(?:好勁|好劲|很大|好濃|好浓)|"
+    r"(?:kitchen fire|house fire|fire alarm|smoke alarm|"
+    r"smoke everywhere|room (?:is |)full of smoke|burnt? (?:the |)(?:pot|pan|kitchen))",
+    re.IGNORECASE,
+)
+
+
+def detects_fire_hazard(text: str) -> bool:
+    """Burnt cookware, smoke-filled rooms, open flames — fire, not gas."""
+    normalized = unicodedata.normalize("NFKC", text or "").strip()
+    return bool(_FIRE_HAZARD.search(normalized))
 
 
 def detects_gas_hazard(text: str) -> bool:

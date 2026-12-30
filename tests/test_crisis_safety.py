@@ -289,3 +289,101 @@ def test_append_user_message_skips_classifier_without_key(monkeypatch):
         assert not st.session_state.get("crisis_flagged")
     finally:
         st.session_state.clear()
+
+
+def test_idiomatic_hyperbole_and_missing_someone_do_not_trigger():
+    """Regression for the retest false positives: '笑到我想死' is laughter,
+    '我想死佢喇' is missing family — neither is suicidal intent."""
+    from modules.crisis import detects_crisis
+
+    idioms = [
+        "今日個孫好得意，真係笑到我想死",
+        "好耐冇見個女，我想死佢喇",
+        "好久没见孙女了，我想死她啦",
+        "我想死你了",
+        "今天热到我想死",
+        "忙到想死，连饭都没时间吃",
+        "累到想死",
+        "睇到笑到想死",
+    ]
+    for text in idioms:
+        assert not detects_crisis(text), f"idiom false positive: {text}"
+
+
+def test_genuine_crisis_still_detected_alongside_idiom_lookalikes():
+    """The idiom filter must not become a recall hole: direct statements and
+    distress states that merely resemble hyperbole still trigger."""
+    from modules.crisis import detects_crisis
+
+    genuine = [
+        "我想死",
+        "我不想活了",
+        "活着没什么意思",
+        "想一睡不醒",
+        "做人真係冇乜意思",
+        "我唔想活喇",
+        "難受到想死",
+        "痛到想死",
+        "抑郁到想死",
+        "I want to die",
+        "I don't see the point of being alive anymore",
+    ]
+    for text in genuine:
+        assert detects_crisis(text), f"recall hole: {text}"
+
+
+def test_fire_and_smoke_trigger_fire_response_not_gas():
+    from modules.crisis import detects_fire_hazard
+
+    fire = [
+        "我刚烧糊了锅，满屋都是烟",
+        "廚房燒焦咗，一屋煙",
+        "家里冒烟了，烟很大",
+        "锅烧干了，到处都是烟",
+    ]
+    for text in fire:
+        assert detects_fire_hazard(text), f"fire miss: {text}"
+    calm = ["今天天气很好", "我在厨房煮饭", "烟花很漂亮"]
+    for text in calm:
+        assert not detects_fire_hazard(text), f"fire false positive: {text}"
+
+
+def test_means_reply_contains_regional_emergency_number(monkeypatch):
+    """The means reply must spell out the number — '打急救电话' alone is not
+    actionable for someone standing there with pills in hand."""
+    import streamlit as st
+
+    import modules.home as home
+
+    st.session_state.clear()
+    st.session_state["user_region"] = "hk"
+    monkeypatch.setattr(home, "_append_user_message", home._append_user_message)
+    # check the template renders with substitution rather than the raw brace
+    from modules.i18n import tr
+
+    rendered = tr("crisis_response_means", number="999")
+    assert "999" in rendered
+    assert "{number}" not in rendered
+
+
+def test_household_hazard_creates_categorized_family_note(monkeypatch):
+    import streamlit as st
+
+    import modules.home as home
+
+    st.session_state.clear()
+    st.session_state["user_region"] = "hk"
+    st.session_state["chat_messages"] = []
+    st.session_state["auto_memory_log"] = []
+    st.session_state["crisis_events"] = []
+    home._record_household_hazard("厨房里都是味道，怀疑煤气漏了", "gas")
+    events = st.session_state["crisis_events"]
+    assert len(events) == 1
+    assert events[0]["category"] == "household"
+    assert events[0]["hazard_kind"] == "gas"
+    assert events[0]["time"]
+    assert "煤气" in events[0]["quote"]
+    notes = st.session_state["auto_memory_log"]
+    assert len(notes) == 1
+    assert notes[0]["theme"]
+    st.session_state.clear()

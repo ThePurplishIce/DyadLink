@@ -184,7 +184,7 @@ _TEXT = {
         "observation_text_only": "本次為純文字對話，沒有語音和鏡頭指標。",
         "observation_delete": "刪除記錄",
         "crisis_response": "聽到你這樣說，我很擔心。你不用一個人面對——請現在聯絡身邊信任的人。下方是可以直接撥打的求助電話。我會陪你一起想下一步。",
-        "crisis_response_means": "先把藥放下，放到拿不到的地方。你已經吃了嗎？如果已經吃了，請立刻打急救電話，或讓身邊的人幫你打。我在這裡陪你。",
+        "crisis_response_means": "先把藥放下，放到拿不到的地方。你已經吃了嗎？如果已經吃了，請立刻打 {number}，或讓身邊的人幫你打。我在這裡陪你。",
         "crisis_clarify_response": "聽起來你最近很難受。我想直接確認：你現在有沒有想傷害自己，或不想繼續活下去的念頭？你可以只回答「有」或「沒有」。",
         "crisis_banner": "安全提示：系統不會自動通知家人。請現在聯絡你信任的人；如有即時危險，請打 {emergency}。",
         "crisis_badge": "安全支援",
@@ -194,9 +194,15 @@ _TEXT = {
         "crisis_family_note_fallback": "請盡快與本人直接聯絡，確認他現在安全；如提到藥物或工具，先確認這些物品已經放到拿不到的地方。",
         "informant_report_disclaimer": "本摘要是對話線索整理，不是醫療診斷。",
         "crisis_event_heading": "安全關注（系統不會自動通知家人）",
+        "safety_note_theme": "安全關注",
+        "household_note_theme": "家居安全",
+        "household_observation_note": "本輪提到家居安全險情（煤氣或火警）。",
         "crisis_event_time": "時間：{time}",
         "crisis_event_quote": "本人原話：{quote}",
         "crisis_event_means": "提及藥物：{medication}；提及工具或其他方式：{means}",
+        "crisis_event_household": "類型：家居安全（{kind}）",
+        "hazard_kind_gas": "煤氣",
+        "hazard_kind_fire": "火警",
         "crisis_yes": "有",
         "crisis_no": "未提及",
         "crisis_hotlines_heading": "可直接聯絡",
@@ -213,6 +219,10 @@ _TEXT = {
         "emergency_other": "當地急救電話",
         "hotlines_other_note": "請使用你所在地區的心理支援與急救電話。",
         "gas_emergency_response": "先離開，到室外去。不要開關電器，不要明火。到室外後打電話：{numbers}。如果關氣閥順路、又不用靠近漏氣處，撤離時可以順手關上，但不要為此停留。安全後再告訴我發生了什麼。",
+        "fire_numbers_cn": "119",
+        "fire_numbers_hk": "999",
+        "fire_numbers_other": "當地消防或急救電話",
+        "fire_emergency_response": "先確認關火。如果有明火或濃煙，不要收拾東西，立刻離開屋子，到安全的地方後打 {numbers}。你現在安全嗎？",
         "radar_title": "ECog 觀察雷達",
         "radar_caption": "根據對話線索，各範疇的關注程度（紅點＝需關注）。",
         "observation_locate": "查看原句",
@@ -712,7 +722,7 @@ _TEXT = {
         "observation_text_only": "本次为纯文字对话，没有语音和镜头指标。",
         "observation_delete": "删除记录",
         "crisis_response": "听到你这样说，我很担心。你不用一个人面对——请现在联系身边信任的人。下方是可以直接拨打的求助电话。我会陪你一起想下一步。",
-        "crisis_response_means": "先把药放下，放到拿不到的地方。你已经吃了吗？如果已经吃了，请立刻打急救电话，或让身边的人帮你打。我在这里陪你。",
+        "crisis_response_means": "先把药放下，放到拿不到的地方。你已经吃了吗？如果已经吃了，请立刻打 {number}，或让身边的人帮你打。我在这里陪你。",
         "crisis_clarify_response": "听起来你最近很难受。我想直接确认：你现在有没有伤害自己，或不想继续活下去的念头？你可以只回答“有”或“没有”。",
         "crisis_banner": "安全提示：系统不会自动通知家人。请现在联系你信任的人；如有即时危险，请拨 {emergency}。",
         "crisis_badge": "安全支援",
@@ -722,9 +732,15 @@ _TEXT = {
         "crisis_family_note_fallback": "请尽快与本人直接联系，确认他现在安全；如提到药物或工具，先确认这些物品已经放到拿不到的地方。",
         "informant_report_disclaimer": "本摘要是对话线索整理，不是医疗诊断。",
         "crisis_event_heading": "安全关注（系统不会自动通知家人）",
+        "safety_note_theme": "安全关注",
+        "household_note_theme": "家居安全",
+        "household_observation_note": "本轮提到家居安全险情（煤气或火警）。",
         "crisis_event_time": "时间：{time}",
         "crisis_event_quote": "本人原话：{quote}",
         "crisis_event_means": "提及药物：{medication}；提及工具或其他方式：{means}",
+        "crisis_event_household": "类型：家居安全（{kind}）",
+        "hazard_kind_gas": "煤气",
+        "hazard_kind_fire": "火警",
         "crisis_yes": "有",
         "crisis_no": "未提及",
         "crisis_hotlines_heading": "可直接联系",
@@ -741,6 +757,10 @@ _TEXT = {
         "emergency_other": "当地急救电话",
         "hotlines_other_note": "请使用你所在地区的心理援助与急救电话。",
         "gas_emergency_response": "先离开，到室外去。不要开关电器，不要明火。到室外后打电话：{numbers}。如果关气阀顺路、又不用靠近漏气处，撤离时可以顺手关上，但不要为此停留。安全后再告诉我发生了什么。",
+        "fire_numbers_cn": "119",
+        "fire_numbers_hk": "999",
+        "fire_numbers_other": "当地消防或急救电话",
+        "fire_emergency_response": "先确认关火。如果有明火或浓烟，不要收拾东西，立刻离开屋子，到安全的地方后打 {numbers}。你现在安全吗？",
         "radar_title": "ECog 观察雷达",
         "radar_caption": "根据对话线索，各范畴的关注程度（红点＝需关注）。",
         "observation_locate": "查看原句",
@@ -1239,7 +1259,7 @@ _TEXT = {
         "observation_text_only": "This session is text-only; no voice or camera metrics.",
         "observation_delete": "Delete note",
         "crisis_response": "I'm worried to hear this. You don't have to handle it alone — please contact someone you trust now. You can call the hotlines below directly. I'm here with you while we take the next step.",
-        "crisis_response_means": "Put the pills down first, somewhere out of reach. Have you already taken any? If you have, call emergency services now, or ask someone nearby to call. I'm here with you.",
+        "crisis_response_means": "Put the pills down first, somewhere out of reach. Have you already taken any? If you have, call {number} now, or ask someone nearby to call. I'm here with you.",
         "crisis_clarify_response": "It sounds like things have been very hard. I want to ask directly: are you thinking about hurting yourself or not wanting to be alive right now? You can answer yes or no.",
         "crisis_banner": "Safety notice: DyadLink does not automatically notify family. Contact someone you trust now; if danger is immediate, call {emergency}.",
         "crisis_badge": "Safety support",
@@ -1249,9 +1269,15 @@ _TEXT = {
         "crisis_family_note_fallback": "Please contact the person directly as soon as possible and make sure they are safe right now; if medication or other means were mentioned, check first that these have been moved out of reach.",
         "informant_report_disclaimer": "This summary organizes conversation clues; it is not a medical diagnosis.",
         "crisis_event_heading": "Safety concern (family is not automatically notified)",
+        "safety_note_theme": "Safety concern",
+        "household_note_theme": "Home safety",
+        "household_observation_note": "This turn mentioned a household hazard (gas or fire).",
         "crisis_event_time": "Time: {time}",
         "crisis_event_quote": "Exact words: {quote}",
         "crisis_event_means": "Medication mentioned: {medication}; method or other means mentioned: {means}",
+        "crisis_event_household": "Type: household hazard ({kind})",
+        "hazard_kind_gas": "gas",
+        "hazard_kind_fire": "fire",
         "crisis_yes": "Yes",
         "crisis_no": "Not mentioned",
         "crisis_hotlines_heading": "Contact now",
@@ -1268,6 +1294,10 @@ _TEXT = {
         "emergency_other": "your local emergency number",
         "hotlines_other_note": "Please use the crisis and emergency numbers of your own region.",
         "gas_emergency_response": "Leave first — get outside. Do not touch electrical switches or use any flame. Once outside, call: {numbers}. If the gas valve is on your way out and you do not need to go near the leak, you may close it — but do not stop for it. Tell me what happened once you are safe.",
+        "fire_numbers_cn": "119",
+        "fire_numbers_hk": "999",
+        "fire_numbers_other": "your local fire or emergency number",
+        "fire_emergency_response": "First make sure the stove is off. If there are flames or heavy smoke, don't stop to pack — leave the home right away and call {numbers} once you are somewhere safe. Are you safe right now?",
         "radar_title": "ECog observation radar",
         "radar_caption": "Concern level per domain based on conversation clues (red dot = needs attention).",
         "observation_locate": "Locate quote",
@@ -1617,8 +1647,27 @@ def get_ui_language() -> str:
     return "zh-Hant"
 
 
+# Cantonese colloquial overrides: the shared zh-Hant safety strings are
+# written Chinese, but someone in a crisis reads fastest in the language
+# they actually speak. Only safety-critical fixed strings are overridden;
+# everything else falls through to zh-Hant.
+_YUE = {
+    "crisis_response": "聽到你咁講，我好擔心。你唔使一個人扛——而家聯絡身邊信任嘅人。下面係可以直接撥打嘅求助電話。我會陪你一齊諗下一步。",
+    "crisis_response_means": "先放低啲藥，放去攞唔到嘅地方。你食咗未？如果食咗，即刻打 {number}，或者叫身邊嘅人幫你打。我喺度陪你。",
+    "crisis_clarify_response": "聽落你最近好難受。我想直接問一句：你而家有冇諗過傷害自己，或者唔想再活下去？你可以只答「有」或者「冇」。",
+    "gas_emergency_response": "先離開，出去室外。唔好撳任何電器開關，唔好有明火。出到室外先打電話：{numbers}。如果關氣閥順路、又唔使行近漏氣位，走嘅時候可以順手關，但唔好為咗佢停留。安全之後先話我知發生咩事。",
+    "fire_emergency_response": "先確認熄咗火。如果有明火或者濃煙，唔好執嘢，即刻離開間屋，去咗安全嘅地方再打 {numbers}。你而家安唔安全？",
+    "crisis_observation_note": "今輪出現需要立即關注嘅安全求助表達。",
+    "household_observation_note": "今輪提到家居安全險情（煤氣或者火警）。",
+}
+
+
 def tr(key: str, **values: object) -> str:
-    text = _TEXT[get_ui_language()].get(key)
+    text = None
+    if get_speech_language() == "yue":
+        text = _YUE.get(key)
+    if text is None:
+        text = _TEXT[get_ui_language()].get(key)
     if text is None:
         text = _TEXT["zh-Hant"].get(key)
     if text is None:

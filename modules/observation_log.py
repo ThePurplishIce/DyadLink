@@ -210,16 +210,23 @@ def _format_report_text(report: dict[str, object]) -> str:
         ]
         for event in crisis_events:
             quote = str(event.get("quote", "")).replace("`", "'").replace("\n", " ")
-            lines += [
-                tr("crisis_event_time", time=event.get("time", "")),
-                f"> {quote}",
-                tr(
+            if event.get("category") == "household":
+                detail = tr(
+                    "crisis_event_household",
+                    kind=tr(f"hazard_kind_{event.get('hazard_kind', 'gas')}"),
+                )
+            else:
+                detail = tr(
                     "crisis_event_means",
                     medication=tr(
                         "crisis_yes" if event.get("mentions_medication") else "crisis_no"
                     ),
                     means=tr("crisis_yes" if event.get("mentions_means") else "crisis_no"),
-                ),
+                )
+            lines += [
+                tr("crisis_event_time", time=event.get("time", "")),
+                f"> {quote}",
+                detail,
                 "",
             ]
     lines += [
@@ -746,7 +753,14 @@ def _render_trends() -> None:
             ):
                 continue
             series.setdefault(key, []).append((float(ts), float(value)))
-    options = [key for key, points in series.items() if len(points) >= 2]
+    # The same page tells families a trend needs at least MIN_SAMPLES
+    # observations — drawing a "trend" line through 2 points next to that
+    # sentence is worse than showing nothing at all.
+    options = [
+        key
+        for key, points in series.items()
+        if len(points) >= baseline.MIN_SAMPLES
+    ]
     if not options:
         st.caption(tr("trend_no_data"))
         return
