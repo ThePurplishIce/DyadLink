@@ -292,18 +292,9 @@ _VISION_CSS = """
   .dlv-start, .dlv-stop { width: 3rem; height: 3rem; }
   .dlv-note { display: none; }
   .dlv-aux { margin-top: 0.2rem; }
-  /* The stage is the tall piece: at ~766px windows the control bar used to
-     end up below the fold. Tiles become compact and fixed so the whole
-     call — video, voice, controls — fits without any scrolling. */
-  .dlv-self-tile { height: 150px !important; }
-  .dlv-avatar-tile { min-height: 0 !important; max-height: 150px; }
-  .dlv-tile { aspect-ratio: auto; }
-  .dlv-stage { max-height: 150px; }
 }
 @media (min-width: 761px) and (max-height: 640px) {
-  .dlv-self-tile { height: 110px !important; }
-  .dlv-avatar-tile { max-height: 110px; }
-  .dlv-stage { max-height: 110px; }
+  .dlv { min-height: 18rem; }
 }
 @media (min-width: 761px) and (max-height: 640px) {
   .dlv-meters { grid-template-columns: repeat(4, 1fr); gap: 0.1rem 0.8rem; }
@@ -392,12 +383,20 @@ _VISION_CSS = """
   .dlv-round, .dlv-start, .dlv-start:hover:not(:disabled), .dlv-stop, .dlv-stop:hover:not(:disabled) { width: 3.3rem; height: 3.3rem; }
 }
 @media (min-width: 761px) {
-  .dlv-panels { grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); }
+  /* Adaptive frame: the component renders inline (shadow DOM), so dvh is
+     the real viewport. The root takes the window height minus the page
+     margin (~150px) and the dialog chrome; the stage flexes to fill what
+     remains after the top bar and control bar — no fixed tile heights, no
+     dead space, no cut-off controls at any window size. */
+  .dlv { display: flex; flex-direction: column; height: calc(100dvh - 240px); min-height: 24rem; }
+  .dlv-panels { flex: 1; min-height: 10rem; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); }
   .dlv.voice .dlv-panels { grid-template-columns: minmax(0, 1fr); }
   .dlv.voice .dlv-analysis { max-width: 46rem; margin: 0 auto; width: 100%; }
+  .dlv-panel { display: flex; flex-direction: column; min-height: 0; }
   .dlv-analysis { justify-content: flex-end; }
-  .dlv-self-tile { height: auto; aspect-ratio: 4 / 3; }
-  .dlv-avatar-tile { height: clamp(16rem, calc(100dvh - 26rem), 34rem); flex: none; }
+  .dlv-avatar-tile { flex: 1; height: auto; min-height: 8rem; aspect-ratio: auto; }
+  .dlv-self-tile { flex: 1 1 auto; height: auto; min-height: 5rem; aspect-ratio: auto; }
+  .dlv-analysis .dlv-voice, .dlv-analysis .dlv-meters, .dlv-analysis .dlv-expr { flex: none; }
   .dlv-ctl-lbl { display: block; }
 }
 """
