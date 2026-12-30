@@ -610,6 +610,12 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
     floorT: 0,
     voicedTicks: 0,
     unvoicedTicks: 0,
+    startCandidateTicks: 0,
+    startCandidateVoiced: 0,
+    startCandidateVoicedRun: 0,
+    startCandidateSample: 0,
+    startCandidateTs: 0,
+    startCandidateLastTs: 0,
   };
 
   function setStatus(msg) {
@@ -1583,6 +1589,9 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
     vad.speechTicks = 0;
     vad.silenceTicks = 0;
     vad.awaitingReply = false;
+    vad.startCandidateTicks = 0;
+    vad.startCandidateVoiced = 0;
+    vad.startCandidateVoicedRun = 0;
   }
 
   // ---------- call mode: PCM tap + energy VAD + reply playback ----------
@@ -1672,8 +1681,14 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
       // it and falls through to normal VAD so the new utterance is caught.
       // A higher threshold + 500ms hold guards against TTS echo through
       // open speakers false-triggering an interrupt.
-      const bargeThr = Math.max(vad.noise * 4.0, 0.02);
-      if (rms != null && isFinite(rms) && rms > bargeThr) {
+      const bargeThr = Math.max(vad.noise * 4.0, 0.025);
+      const bargeVoice = (voice || 0) > 0.28;
+      if (
+        rms != null &&
+        isFinite(rms) &&
+        rms > bargeThr &&
+        (bargeVoice || rms > bargeThr * 2.2)
+      ) {
         vad.bargeTicks = (vad.bargeTicks || 0) + 1;
         if (vad.bargeTicks * TICK_MS >= 500) {
           try {
@@ -1705,27 +1720,73 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
     if (vad.rmsRing.length >= 30 && t - (vad.floorT || 0) > 330) {
       vad.floorT = t;
       const sorted = [...vad.rmsRing].sort((a, b) => a - b);
-      vad.noise = clamp(sorted[Math.floor(sorted.length * 0.2)] * 1.5, 0.002, 0.12);
+      // A slightly higher percentile and multiplier follow changing room
+      // noise faster. Keep the floor bounded so speech remains detectable
+      // even when the browser AGC is active.
+      vad.noise = clamp(sorted[Math.floor(sorted.length * 0.25)] * 1.7, 0.003, 0.12);
     }
-    const thr = Math.max(vad.noise * 2.2, 0.01);
+    const thr = Math.max(vad.noise * 2.6, 0.014);
     const loud = rms > thr;
-    const voiced = (voice || 0) > 0.2;
+    const voiced = (voice || 0) > 0.26;
     if (!vad.inSpeech) {
-      if (loud) {
+      // Do not start a turn from raw energy alone: a tap, rustle, fan surge
+      // or distant clatter can all cross an RMS threshold. Keep a short
+      // pre-roll candidate and require repeated speech-like periodicity.
+      // This still preserves unvoiced consonant onsets because the clip
+      // begins 200ms before the candidate and waits briefly for a vowel.
+      const candidateThr = Math.max(vad.noise * 1.8, 0.010);
+      const candidateEnergy = rms > candidateThr;
+      if (candidateEnergy) {
+        if (
+          !vad.startCandidateTicks ||
+          t - vad.startCandidateLastTs > 180
+        ) {
+          vad.startCandidateTicks = 0;
+          vad.startCandidateVoiced = 0;
+          vad.startCandidateVoicedRun = 0;
+          vad.startCandidateSample = Math.max(
+            0,
+            pcmTotal - Math.floor(audioCtx.sampleRate * 0.2),
+          );
+          vad.startCandidateTs = Math.max(startTs, t - 200);
+        }
+        vad.startCandidateTicks += 1;
+        vad.startCandidateLastTs = t;
+        if (voiced) {
+          vad.startCandidateVoiced += 1;
+          vad.startCandidateVoicedRun += 1;
+        } else {
+          vad.startCandidateVoicedRun = 0;
+        }
+      } else if (t - vad.startCandidateLastTs > 180) {
+        vad.startCandidateTicks = 0;
+        vad.startCandidateVoiced = 0;
+        vad.startCandidateVoicedRun = 0;
+      }
+      const confirmed =
+        vad.startCandidateVoicedRun >= 2 ||
+        (vad.startCandidateTicks >= 5 &&
+          vad.startCandidateVoiced >= 2 &&
+          rms > Math.max(vad.noise * 2.4, 0.016));
+      if (confirmed) {
         vad.inSpeech = true;
-        vad.speechTicks = 1;
+        vad.speechTicks = vad.startCandidateTicks;
         vad.silenceTicks = 0;
         vad.specStarted = false;
         vad.specPromise = null;
         vad.specTs = 0;
         vad.specInvalid = false;
-        vad.voicedTicks = voiced ? 1 : 0;
-        vad.unvoicedTicks = voiced ? 0 : 1;
-        vad.speechStartSample = Math.max(
+        vad.voicedTicks = vad.startCandidateVoiced;
+        vad.unvoicedTicks = Math.max(
           0,
-          pcmTotal - Math.floor(audioCtx.sampleRate * 0.2),
+          vad.startCandidateTicks - vad.startCandidateVoiced,
         );
-        vad.speechStartTs = Math.max(startTs, t - 200);
+        vad.speechStartSample = vad.startCandidateSample;
+        vad.speechStartTs = vad.startCandidateTs;
+        vad.activeRun = vad.startCandidateVoicedRun;
+        vad.startCandidateTicks = 0;
+        vad.startCandidateVoiced = 0;
+        vad.startCandidateVoicedRun = 0;
       }
       return;
     }
@@ -1747,7 +1808,7 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
         vad.unvoicedTicks += 1;
       }
     }
-    const active = loud && (periodic || rms > thr * 1.8);
+    const active = loud && (periodic || rms > thr * 2.3);
     if (active) {
       vad.activeRun = (vad.activeRun || 0) + 1;
     } else {
@@ -1775,6 +1836,9 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
       vad.speechTicks = 0;
       vad.silenceTicks = 0;
       vad.speechStartSample = 0;
+      vad.startCandidateTicks = 0;
+      vad.startCandidateVoiced = 0;
+      vad.startCandidateVoicedRun = 0;
       return;
     }
     // Speculative turn-end: once silence passes 500ms the turn is very
@@ -1800,6 +1864,9 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
         vad.speechTicks = 0;
         vad.silenceTicks = 0;
         vad.speechStartSample = 0;
+        vad.startCandidateTicks = 0;
+        vad.startCandidateVoiced = 0;
+        vad.startCandidateVoicedRun = 0;
       }
     }
   }
@@ -1873,6 +1940,9 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
       vad.speechTicks = 0;
       vad.silenceTicks = 0;
       vad.speechStartSample = 0;
+      vad.startCandidateTicks = 0;
+      vad.startCandidateVoiced = 0;
+      vad.startCandidateVoicedRun = 0;
     }
   }
 
@@ -1993,6 +2063,9 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
     vad.inSpeech = false;
     vad.speechTicks = 0;
     vad.silenceTicks = 0;
+    vad.startCandidateTicks = 0;
+    vad.startCandidateVoiced = 0;
+    vad.startCandidateVoicedRun = 0;
     if (!pcmTapOk || !audioCtx) return;
     // The VAD only fires after ~1s of trailing silence, which is turn-end
     // silence, not speech. Cut it from the clip (less audio to transcribe,
