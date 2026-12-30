@@ -163,19 +163,23 @@ div[data-testid="stPopoverBody"] {
 }
 [class*="st-key-helpmark_"] button[data-testid="stPopoverButton"] {
   background: transparent !important;
-  border: none !important;
+  border: 2px solid currentColor !important;
+  border-radius: 50% !important;
   box-shadow: none !important;
   outline: none !important;
-  padding: 0.35rem 0.7rem !important;
+  padding: 0 !important;
   margin: 0 !important;
-  min-height: 0 !important;
-  height: auto !important;
-  min-width: 2.2rem !important;
-  width: auto !important;
+  min-height: 1.9rem !important;
+  height: 1.9rem !important;
+  min-width: 1.9rem !important;
+  width: 1.9rem !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   color: var(--ink) !important;
   opacity: 0.65;
   font-weight: 800 !important;
-  font-size: 1.1rem !important;
+  font-size: 1rem !important;
   line-height: 1 !important;
 }
 [class*="st-key-helpmark_"] button[data-testid="stPopoverButton"]:hover,
@@ -183,7 +187,7 @@ div[data-testid="stPopoverBody"] {
 [class*="st-key-helpmark_"] button[data-testid="stPopoverButton"]:focus-visible,
 [class*="st-key-helpmark_"] button[data-testid="stPopoverButton"]:active {
   background: transparent !important;
-  border: none !important;
+  border: 2px solid currentColor !important;
   box-shadow: none !important;
   color: var(--ink) !important;
   opacity: 1;
@@ -192,7 +196,7 @@ div[data-testid="stPopoverBody"] {
   display: none !important;
 }
 [class*="st-key-helpmark_"] button[data-testid="stPopoverButton"] p {
-  margin: 0 !important; font-weight: 800; font-size: 1.1rem;
+  margin: 0 !important; font-weight: 800; font-size: 1rem; line-height: 1;
 }
 
 /* ---------- home: the yard ---------- */
