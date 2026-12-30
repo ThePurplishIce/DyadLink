@@ -232,7 +232,7 @@ def test_summary_requires_ai_and_chat_continues_without_local_fallback() -> None
     with patch("modules.deepseek_service.get_api_key", return_value=None):
         with patch("modules.tts_service.synthesize_speech", return_value=b"mock-audio"):
             app = AppTest.from_file(str(ROOT / "app.py")).run(timeout=20)
-            next(c for c in app.checkbox if c.key == "consent_check_text").set_value(True).run(timeout=20)
+            next(c for c in app.checkbox if c.key == "consent_check_data_v3").set_value(True).run(timeout=20)
             next(button for button in app.button if button.label == "同意並進入").click().run(
                 timeout=20
             )
@@ -311,7 +311,7 @@ def test_informant_report_generates_automatically_at_fifth_turn() -> None:
                         return_value=b"mock-audio",
                     ):
                         app = AppTest.from_file(str(ROOT / "app.py")).run(timeout=20)
-                        next(c for c in app.checkbox if c.key == "consent_check_text").set_value(True).run(timeout=20)
+                        next(c for c in app.checkbox if c.key == "consent_check_data_v3").set_value(True).run(timeout=20)
                         next(
                             button
                             for button in app.button

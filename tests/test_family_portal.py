@@ -20,7 +20,7 @@ def test_family_portal_offers_inline_login_when_signed_out(stores):
         app = AppTest.from_file(
             str(Path(__file__).resolve().parents[1] / "app.py")
         ).run(timeout=30)
-        next(c for c in app.checkbox if c.key == "consent_check_text").set_value(
+        next(c for c in app.checkbox if c.key == "consent_check_data_v3").set_value(
             True
         ).run(timeout=30)
         next(

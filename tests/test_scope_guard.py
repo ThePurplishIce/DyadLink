@@ -239,7 +239,7 @@ def test_app_blocks_wrapped_code_and_guards_model_output() -> None:
                     return_value=b"mock-audio",
                 ):
                     app = AppTest.from_file(str(ROOT / "app.py")).run(timeout=20)
-                    next(c for c in app.checkbox if c.key == "consent_check_text").set_value(True).run(timeout=20)
+                    next(c for c in app.checkbox if c.key == "consent_check_data_v3").set_value(True).run(timeout=20)
                     next(
                         button
                         for button in app.button
@@ -282,7 +282,7 @@ def test_medical_dose_request_gets_safety_message_without_model_answer() -> None
         ) as generate:
             with patch("modules.tts_service.synthesize_speech", return_value=b"mock-audio"):
                 app = AppTest.from_file(str(ROOT / "app.py")).run(timeout=20)
-                next(c for c in app.checkbox if c.key == "consent_check_text").set_value(True).run(timeout=20)
+                next(c for c in app.checkbox if c.key == "consent_check_data_v3").set_value(True).run(timeout=20)
                 next(
                     button
                     for button in app.button

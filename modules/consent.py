@@ -65,6 +65,8 @@ def _clear_conversation_state() -> None:
         "consent_check_cloud_asr",
         "cloud_asr_consent_toggle_v2",
         "consent_check_cloud_asr_v2",
+        "consent_check_data_v3",
+        "consent_check_text",
         "auto_memory_log",
         "informant_report",
         "informant_report_turn",
@@ -170,12 +172,9 @@ def render_required_consent() -> None:
             f"[DeepSeek {tr('privacy_link')}](https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-privacy-policy.html)"
             f" · [{tr('microsoft_policy')}](https://privacy.microsoft.com/privacystatement)"
         )
-        text_consent = st.checkbox(
-            tr("consent_check_text"), key="consent_check_text", value=False
-        )
-        cloud_asr_consent = st.checkbox(
-            tr("consent_check_cloud_asr"),
-            key="consent_check_cloud_asr_v2",
+        data_consent = st.checkbox(
+            tr("consent_check_data"),
+            key="consent_check_data_v3",
             value=False,
             help=tr("cloud_asr_toggle_help"),
         )
@@ -183,7 +182,7 @@ def render_required_consent() -> None:
             tr("consent_check_sensor"), key="consent_check_sensor", value=False
         )
         st.session_state["sensor_consent"] = bool(sensor_consent)
-        st.session_state["cloud_asr_consent"] = bool(cloud_asr_consent)
+        st.session_state["cloud_asr_consent"] = bool(data_consent)
         agree_column, decline_column = st.columns(2, gap="medium")
         with agree_column:
             agree = st.button(
@@ -191,8 +190,8 @@ def render_required_consent() -> None:
                 type="primary",
                 key="accept_external_processing",
                 width="stretch",
-                disabled=not text_consent,
-                help=None if text_consent else tr("consent_check_text_required"),
+                disabled=not data_consent,
+                help=None if data_consent else tr("consent_check_text_required"),
             )
         with decline_column:
             decline = st.button(
@@ -206,7 +205,7 @@ def render_required_consent() -> None:
         token = current_token()
         settings = session_store.get_settings(token)
         settings["sensor_consent"] = bool(sensor_consent)
-        settings["cloud_asr_consent"] = bool(cloud_asr_consent)
+        settings["cloud_asr_consent"] = bool(data_consent)
         settings["cloud_asr_consent_version"] = CLOUD_ASR_CONSENT_VERSION
         session_store.save_settings(token, settings)
         st.session_state[CONSENT_SESSION_KEY] = True

@@ -350,7 +350,7 @@ def test_sidebar_login_switches_to_canonical_token_and_restores_records(
 
     with patch("modules.deepseek_service.get_api_key", return_value=None):
         app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run(timeout=30)
-        next(c for c in app.checkbox if c.key == "consent_check_text").set_value(
+        next(c for c in app.checkbox if c.key == "consent_check_data_v3").set_value(
             True
         ).run(timeout=30)
         next(b for b in app.button if b.key == "accept_external_processing").click().run(
@@ -416,7 +416,7 @@ def test_sidebar_register_binds_current_token_without_switching(stores):
 
     with patch("modules.deepseek_service.get_api_key", return_value=None):
         app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run(timeout=30)
-        next(c for c in app.checkbox if c.key == "consent_check_text").set_value(
+        next(c for c in app.checkbox if c.key == "consent_check_data_v3").set_value(
             True
         ).run(timeout=30)
         next(b for b in app.button if b.key == "accept_external_processing").click().run(

@@ -22,16 +22,16 @@ def test_fresh_session_is_simplified_chinese() -> None:
         app = AppTest.from_file(str(ROOT / "app.py")).run(timeout=25)
         labels = [button.label for button in app.button]
         assert "同意并进入" in labels
-        cloud_consent = next(
-            c for c in app.checkbox if c.key == "consent_check_cloud_asr_v2"
+        data_consent = next(
+            c for c in app.checkbox if c.key == "consent_check_data_v3"
         )
-        assert cloud_consent.value is False
-        next(c for c in app.checkbox if c.key == "consent_check_text").set_value(True).run(timeout=25)
+        assert data_consent.value is False
+        data_consent.set_value(True).run(timeout=25)
         next(b for b in app.button if b.label == "同意并进入").click().run(
             timeout=25
         )
         assert not app.exception
-        assert app.session_state["cloud_asr_consent"] is False
+        assert app.session_state["cloud_asr_consent"] is True
         selector = next(
             box for box in app.sidebar.selectbox if box.label == "语音与界面语言"
         )
