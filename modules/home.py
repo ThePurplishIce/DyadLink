@@ -1727,22 +1727,9 @@ def _handle_call_utterance(
     if not isinstance(utterance, dict):
         return
     utterance_id = utterance.get("ts")
-    confirmed = st.session_state.get("call_transcript_confirmed")
-    pending_transcript = st.session_state.get("call_pending_transcript")
-    is_confirmed = (
-        isinstance(confirmed, dict) and confirmed.get("id") == utterance_id
-    )
     if (
         utterance_id is None
-        or (
-            utterance_id == st.session_state.get("call_last_utterance_ts")
-            and not is_confirmed
-        )
-        or (
-            isinstance(pending_transcript, dict)
-            and pending_transcript.get("id") == utterance_id
-            and not is_confirmed
-        )
+        or utterance_id == st.session_state.get("call_last_utterance_ts")
     ):
         return
     st.session_state["call_last_utterance_ts"] = utterance_id
@@ -1759,39 +1746,31 @@ def _handle_call_utterance(
             st.rerun()
 
     # New call clients send audio for DeepSeek ASR; never accept a client-side
-    # ASR result as a substitute. The only accepted text here is the user's
-    # confirmation of a transcript already returned by the server.
-    if is_confirmed:
-        local_text = str(confirmed.get("text", "")).strip()[:600] or None
-        if local_text is None:
-            return
-    else:
-        local_text = None
-
+    # ASR result as a substitute. The server transcript is sent straight on —
+    # no second confirmation step.
     audio_bytes = b""
     spec_entry = None
-    if local_text is None and not cloud_asr_ok:
+    if not cloud_asr_ok:
         # The clip must not be transcribed without the explicit cloud-ASR
         # consent — the server refuses even though the client also gates
         # the upload. Tell the user how to proceed instead of failing silent.
         _reply(tr("cloud_asr_needed"))
         return
-    if local_text is None:
-        pcm_b64 = utterance.get("pcm")
-        spec_ref = utterance.get("spec_ts")
-        if isinstance(pcm_b64, str) and pcm_b64:
-            try:
-                audio_bytes = base64.b64decode(pcm_b64, validate=True)
-            except (ValueError, TypeError):
-                audio_bytes = b""
-        if isinstance(spec_ref, (int, float)):
-            # The clip already went up mid-silence; its transcription has
-            # been running during the remaining silence window and is
-            # usually finished — this is where the latency win lands. A
-            # cache miss is harmless: the pcm bytes ride along as fallback.
-            spec_entry = claim_speculative_asr(f"{current_token()}:{spec_ref}")
-        if not audio_bytes and spec_entry is None:
-            return
+    pcm_b64 = utterance.get("pcm")
+    spec_ref = utterance.get("spec_ts")
+    if isinstance(pcm_b64, str) and pcm_b64:
+        try:
+            audio_bytes = base64.b64decode(pcm_b64, validate=True)
+        except (ValueError, TypeError):
+            audio_bytes = b""
+    if isinstance(spec_ref, (int, float)):
+        # The clip already went up mid-silence; its transcription has
+        # been running during the remaining silence window and is
+        # usually finished — this is where the latency win lands. A
+        # cache miss is harmless: the pcm bytes ride along as fallback.
+        spec_entry = claim_speculative_asr(f"{current_token()}:{spec_ref}")
+    if not audio_bytes and spec_entry is None:
+        return
 
     if not live_enabled or not api_key:
         _reply(tr("call_needs_key"))
@@ -1804,57 +1783,28 @@ def _handle_call_utterance(
         prewarm()
     except Exception:
         pass
-    if is_confirmed:
-        transcription = TranscriptionResult(
-            text=local_text,
-            duration_ms=int((pending_transcript or {}).get("duration_ms") or 0),
-        )
-        asr_ms = int((pending_transcript or {}).get("asr_ms") or 0)
-    elif local_text is not None:
-        # On-device transcription: zero ASR cost, zero audio upload. The
-        # duration estimate comes from the component's utterance timing.
-        dur = utterance.get("dur_ms")
-        dur_ms = int(dur) if isinstance(dur, (int, float)) and 0 < dur < 60000 else 0
-        transcription = TranscriptionResult(text=local_text, duration_ms=dur_ms)
-        asr_ms = 0
-    else:
-        try:
-            if spec_entry is not None:
-                # Usually already done — the wait here is typically zero.
-                try:
-                    transcription = spec_entry["future"].result(timeout=20)
-                except Exception:
-                    # Speculative attempt failed: retry synchronously with
-                    # the cached bytes rather than dropping the turn.
-                    transcription = transcribe_audio(spec_entry["audio"], api_key)
-                asr_ms = 0  # overlapped with the silence window
-            else:
-                with st.spinner(tr("call_thinking")):
-                    transcription = transcribe_audio(audio_bytes, api_key)
-                asr_ms = int((time.perf_counter() - turn_t0) * 1000)
-        except DeepSeekBudgetExceeded:
-            _reply(tr("budget_fallback"))
-            return
-        except DeepSeekServiceError as error:
-            print(f"[home] server ASR failed (has_audio={bool(audio_bytes)}, spec={spec_entry is not None}): {error!r}", flush=True)
-            _reply(localize_service_error(str(error)))
-            return
-
-    if not is_confirmed:
-        st.session_state["call_pending_transcript"] = {
-            "id": utterance_id,
-            "text": transcription.text[:600],
-            "duration_ms": transcription.duration_ms,
-            "asr_ms": asr_ms,
-        }
-        try:
-            st.rerun(scope="fragment")
-        except StreamlitInvalidLayoutContextError:
-            st.rerun()
+    try:
+        if spec_entry is not None:
+            # Usually already done — the wait here is typically zero.
+            try:
+                transcription = spec_entry["future"].result(timeout=20)
+            except Exception:
+                # Speculative attempt failed: retry synchronously with
+                # the cached bytes rather than dropping the turn.
+                transcription = transcribe_audio(spec_entry["audio"], api_key)
+            asr_ms = 0  # overlapped with the silence window
+        else:
+            with st.spinner(tr("call_thinking")):
+                transcription = transcribe_audio(audio_bytes, api_key)
+            asr_ms = int((time.perf_counter() - turn_t0) * 1000)
+    except DeepSeekBudgetExceeded:
+        _reply(tr("budget_fallback"))
+        return
+    except DeepSeekServiceError as error:
+        print(f"[home] server ASR failed (has_audio={bool(audio_bytes)}, spec={spec_entry is not None}): {error!r}", flush=True)
+        _reply(localize_service_error(str(error)))
         return
 
-    st.session_state.pop("call_pending_transcript", None)
-    st.session_state.pop("call_transcript_confirmed", None)
     st.session_state["call_session_had_utterance"] = True
     st.session_state["asr_duration_ms"] += transcription.duration_ms
     client_vocal = _valid_client_vocal(utterance.get("vocal"))
@@ -1881,9 +1831,7 @@ def _handle_call_utterance(
     # LLM+TTS pipeline continues on a background thread. This fragment run
     # ends immediately; the browser's reply pings drive the reruns that
     # push audio segments as they land (_drain_voice_turn).
-    turn_audio = b""
-    if local_text is None:
-        turn_audio = audio_bytes or (spec_entry or {}).get("audio") or b""
+    turn_audio = audio_bytes or (spec_entry or {}).get("audio") or b""
     turn_id = uuid.uuid4().hex[:12]
     voice_turn_result = _append_user_message(
         transcription.text,
@@ -2111,29 +2059,6 @@ def _vision_dialog_body() -> None:
             st.session_state.pop("vision_dialog_capture_done", None)
             st.session_state.pop("call_session_had_utterance", None)
             st.rerun()
-    pending_transcript = st.session_state.get("call_pending_transcript")
-    if isinstance(pending_transcript, dict):
-        transcript_id = pending_transcript.get("id")
-        st.caption(tr("call_transcript_review"))
-        edited_text = st.text_area(
-            tr("call_transcript_review"),
-            value=str(pending_transcript.get("text", "")),
-            key=f"call_transcript_edit_{transcript_id}",
-            max_chars=600,
-            height=100,
-            label_visibility="collapsed",
-        )
-        if st.button(
-            tr("call_transcript_confirm"),
-            key=f"call_transcript_confirm_{transcript_id}",
-            type="primary",
-            disabled=not edited_text.strip(),
-            width="stretch",
-        ):
-            st.session_state["call_transcript_confirmed"] = {
-                **pending_transcript,
-                "text": edited_text.strip(),
-            }
     _handle_call_utterance(res, api_key, live_enabled)
 
 

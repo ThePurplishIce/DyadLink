@@ -15,6 +15,47 @@ from modules.ui import render_brand
 
 CONSENT_SESSION_KEY = "external_processing_consent_v5"
 CONSENT_TERMINATED_KEY = "external_processing_consent_terminated"
+
+
+def _infer_region_from_ip() -> str | None:
+    """Best-effort region guess from the visitor's IP, cached per session.
+
+    Reads the client address from the proxy headers Streamlit Cloud sets,
+    then asks ipwho.is for just the country code. Local/private addresses
+    and any network failure fall back to None so the language-based guess
+    takes over. Only the country code is used; the lookup result is not
+    stored beyond the session.
+    """
+    if "_ip_region" in st.session_state:
+        return st.session_state["_ip_region"]
+    region = None
+    try:
+        headers = getattr(getattr(st, "context", None), "headers", None) or {}
+        forwarded = ""
+        for key in ("X-Forwarded-For", "x-forwarded-for"):
+            value = headers.get(key)
+            if value:
+                forwarded = value
+                break
+        ip = forwarded.split(",")[0].strip() if forwarded else ""
+        if ip and not ip.startswith(("127.", "10.", "192.168.", "169.254.")) and not ip.startswith("172."):
+            import json as _json
+            import urllib.request
+
+            request = urllib.request.Request(
+                f"https://ipwho.is/{ip}?fields=success,country_code",
+                headers={"User-Agent": "DyadLink/1.0"},
+            )
+            with urllib.request.urlopen(request, timeout=2.5) as response:
+                data = _json.loads(response.read().decode("utf-8"))
+            if data.get("success"):
+                region = {"CN": "cn", "HK": "hk"}.get(
+                    str(data.get("country_code") or "").upper(), "other"
+                )
+    except Exception:
+        region = None
+    st.session_state["_ip_region"] = region
+    return region
 CLOUD_ASR_CONSENT_VERSION = 2
 
 
@@ -188,7 +229,7 @@ def render_required_consent() -> None:
         # Language is not location: hotline and gas-emergency numbers follow
         # this explicit choice, not the interface language.
         region_ids = ("cn", "hk", "other")
-        inferred = {"zh-CN": "cn", "yue": "hk"}.get(
+        inferred = _infer_region_from_ip() or {"zh-CN": "cn", "yue": "hk"}.get(
             st.session_state.get("speech_language", "zh-CN"), "other"
         )
         # Follow the language inference until the visitor deliberately picks

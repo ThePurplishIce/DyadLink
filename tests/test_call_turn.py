@@ -102,7 +102,7 @@ def test_cloud_asr_disabled_path_replies_without_unbound_local_error(monkeypatch
         st.session_state.clear()
 
 
-def test_call_transcript_is_editable_before_it_enters_chat(monkeypatch) -> None:
+def test_call_transcript_is_sent_straight_through_without_confirmation(monkeypatch) -> None:
     import streamlit as st
 
     from modules import home
@@ -137,19 +137,18 @@ def test_call_transcript_is_editable_before_it_enters_chat(monkeypatch) -> None:
     }
     try:
         home._handle_call_utterance({"utterance": utterance}, "test-key", True)
-        assert st.session_state["call_pending_transcript"]["text"] == "庄严的罐子"
-        assert not seen_text
-
-        st.session_state["call_transcript_confirmed"] = {
-            **st.session_state["call_pending_transcript"],
-            "text": "装盐的罐子",
-        }
-        home._handle_call_utterance({"utterance": utterance}, "test-key", True)
-        assert seen_text == ["装盐的罐子"]
+        # No confirmation round-trip: the transcript goes straight into the
+        # chat in a single pass, and no review state is left behind.
+        assert seen_text == ["庄严的罐子"]
         assert "call_pending_transcript" not in st.session_state
+        assert "call_transcript_confirmed" not in st.session_state
+
+        # A duplicate delivery of the same utterance must not double-send.
+        seen_text.clear()
+        home._handle_call_utterance({"utterance": utterance}, "test-key", True)
+        assert seen_text == []
     finally:
         st.session_state.clear()
-
 
 def test_quality_gate_numbers_are_not_saved_with_chat_vocal_metrics() -> None:
     import streamlit as st
