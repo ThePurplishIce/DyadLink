@@ -85,7 +85,11 @@ def record_result(res: Any) -> dict[str, Any] | None:
                 features = {"face_quality_v2": 1.0, **features}
             baseline.record_sample(token, features)
 
-    _append_chat_note(cleaned)
+    if st.session_state.get("vision_frame_open"):
+        if st.session_state.get("call_session_had_utterance"):
+            st.session_state["call_capture_note_pending"] = cleaned
+    else:
+        _append_chat_note(cleaned)
     return cleaned
 
 

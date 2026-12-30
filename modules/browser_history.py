@@ -73,6 +73,9 @@ def reset_token_bound_state() -> None:
         "asr_duration_ms",
         "tts_audio_cache",
         "tts_autoplay_pending",
+        "call_pending_transcript",
+        "call_transcript_confirmed",
+        "call_reply",
         "active_api_mode",
         "mode_notice",
         "auto_memory_log",
@@ -281,8 +284,21 @@ def clear_browser_history() -> None:
     session_store.clear_observational_data(token)
     st.session_state[_STATE_KEY] = []
     st.session_state[_CLEARED_KEY] = time.time()
+    st.session_state["chat_messages"] = []
+    st.session_state["user_turns"] = 0
+    st.session_state["chat_completed"] = False
+    st.session_state["session_had_input"] = False
+    st.session_state["crisis_events"] = []
+    st.session_state.pop("crisis_flagged", None)
+    st.session_state.pop("crisis_check_pending", None)
     for key in ("auto_memory_log", "informant_report", "informant_report_turn",
-                "vision_captures", "vision_last_capture_id"):
+                "vision_captures", "vision_last_capture_id", "call_reply",
+                "pending_reply", "call_last_utterance_ts", "call_last_spec_ts",
+                "call_pending_transcript", "call_transcript_confirmed",
+                "call_session_had_utterance", "call_capture_note_pending",
+                "tts_audio_cache", "tts_autoplay_pending", "tts_manual_audio",
+                "pending_speech_ms", "asr_duration_ms", "speech_samples",
+                "voice_metrics", "pause_metrics", "vision_error"):
         st.session_state.pop(key, None)
     _reset_companion_session()
 

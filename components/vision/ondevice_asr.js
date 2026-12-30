@@ -27,7 +27,81 @@
     error: null,
     startedAt: 0,
     readyAt: 0,
+    loadedBytes: 0,
+    totalBytes: 0,
   };
+
+  // Emscripten pulls the ~100 MB .data pack (and the wasm) with its own
+  // XHR/fetch calls deep inside the runtime — there is no official progress
+  // callback. During init only, wrap both transports and count bytes of any
+  // request hitting the asr bundle; the hooks are restored the moment init
+  // settles so nothing else on the page is affected.
+  function trackDownloads() {
+    const mark = (loaded, total) => {
+      state.loadedBytes = Math.max(state.loadedBytes, loaded || 0);
+      if (total) state.totalBytes = Math.max(state.totalBytes, total);
+    };
+    const origXHR = window.XMLHttpRequest;
+    try {
+      window.XMLHttpRequest = function () {
+        const xhr = new origXHR();
+        const origOpen = xhr.open;
+        xhr.open = function (method, url) {
+          if (typeof url === "string" && url.includes("/asr/")) {
+            xhr.addEventListener("progress", (ev) => {
+              mark(ev.loaded, ev.lengthComputable ? ev.total : 0);
+            });
+          }
+          return origOpen.apply(xhr, arguments);
+        };
+        return xhr;
+      };
+      window.XMLHttpRequest.prototype = origXHR.prototype;
+    } catch (err) { /* non-fatal */ }
+    let origFetch = null;
+    try {
+      origFetch = window.fetch;
+      window.fetch = function (input, init) {
+        const url = typeof input === "string" ? input : (input && input.url) || "";
+        const result = origFetch.apply(this, arguments);
+        if (!url.includes("/asr/")) return result;
+        return result.then((resp) => {
+          try {
+            const total = Number(resp.headers.get("content-length")) || 0;
+            if (!resp.body || !resp.body.getReader) return resp;
+            const reader = resp.body.getReader();
+            let loaded = 0;
+            const stream = new ReadableStream({
+              start(controller) {
+                function pump() {
+                  reader.read().then(({ done, value }) => {
+                    if (done) { controller.close(); return; }
+                    loaded += value.byteLength;
+                    mark(loaded, total);
+                    controller.enqueue(value);
+                    pump();
+                  }).catch((err) => controller.error(err));
+                }
+                pump();
+              },
+            });
+            const clone = new Response(stream, {
+              status: resp.status,
+              statusText: resp.statusText,
+              headers: resp.headers,
+            });
+            return clone;
+          } catch (err) {
+            return resp;
+          }
+        });
+      };
+    } catch (err) { /* non-fatal */ }
+    return () => {
+      try { window.XMLHttpRequest = origXHR; } catch (err) { /* ignore */ }
+      try { if (origFetch) window.fetch = origFetch; } catch (err) { /* ignore */ }
+    };
+  }
 
   function asrBaseUrl() {
     // Same mount-prefix logic as the avatar assets: the srcdoc frame
@@ -110,10 +184,13 @@
     }
     state.state = "loading";
     state.startedAt = performance.now();
+    const untrack = trackDownloads();
     init().catch((err) => {
       state.state = "error";
       state.error = err && err.message ? err.message : String(err);
       console.warn("[dlv-asr] init failed, staying on server ASR:", state.error);
+    }).finally(() => {
+      try { untrack(); } catch (err) { /* ignore */ }
     });
     return state.state;
   }
@@ -157,6 +234,13 @@
   window.DlvAsr = {
     kickoff,
     transcribe,
+    get progress() {
+      if (!state.totalBytes) return null;
+      return Math.min(1, state.loadedBytes / state.totalBytes);
+    },
+    get loadedBytes() {
+      return state.loadedBytes;
+    },
     get state() {
       return state.state;
     },

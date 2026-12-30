@@ -75,6 +75,69 @@ def test_utterance_wav_size_stays_under_limit() -> None:
     assert len(b64) < 1_500_000
 
 
+def test_cloud_asr_disabled_path_replies_without_unbound_local_error(monkeypatch) -> None:
+    import streamlit as st
+
+    from modules.home import _handle_call_utterance
+
+    st.session_state.clear()
+    st.session_state["cloud_asr_consent"] = False
+    st.session_state["asr_duration_ms"] = 0
+    monkeypatch.setattr(st, "rerun", lambda **kwargs: None)
+    try:
+        _handle_call_utterance(
+            {"utterance": {"ts": 321, "dur_ms": 1200}},
+            api_key=None,
+            live_enabled=False,
+        )
+        assert st.session_state["call_reply"]["id"] == 321
+        assert st.session_state["call_reply"]["text"]
+    finally:
+        st.session_state.clear()
+
+
+def test_call_transcript_is_editable_before_it_enters_chat(monkeypatch) -> None:
+    import streamlit as st
+
+    from modules import home
+
+    st.session_state.clear()
+    st.session_state["cloud_asr_consent"] = False
+    st.session_state["asr_duration_ms"] = 0
+    monkeypatch.setattr(st, "rerun", lambda **kwargs: None)
+    monkeypatch.setattr(home, "_synth", lambda *args, **kwargs: b"audio")
+    monkeypatch.setattr(home, "_attach_speech_metric", lambda *args, **kwargs: None)
+    seen_text = []
+
+    def fake_append(text, *args, **kwargs):
+        seen_text.append(text)
+        st.session_state["chat_messages"] = [
+            {"role": "assistant", "content": "我听到了。", "speech_language": "zh-CN"}
+        ]
+        return {}
+
+    monkeypatch.setattr(home, "_append_user_message", fake_append)
+    utterance = {
+        "ts": 987,
+        "text": "庄严的罐子",
+        "dur_ms": 2800,
+    }
+    try:
+        home._handle_call_utterance({"utterance": utterance}, "test-key", True)
+        assert st.session_state["call_pending_transcript"]["text"] == "庄严的罐子"
+        assert not seen_text
+
+        st.session_state["call_transcript_confirmed"] = {
+            **st.session_state["call_pending_transcript"],
+            "text": "装盐的罐子",
+        }
+        home._handle_call_utterance({"utterance": utterance}, "test-key", True)
+        assert seen_text == ["装盐的罐子"]
+        assert "call_pending_transcript" not in st.session_state
+    finally:
+        st.session_state.clear()
+
+
 def test_quality_gate_numbers_are_not_saved_with_chat_vocal_metrics() -> None:
     import streamlit as st
 

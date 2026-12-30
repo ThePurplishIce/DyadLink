@@ -538,6 +538,17 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
   if (!videoOn) {
     if (selfTile) selfTile.hidden = true;
     if (camBtn && camBtn.parentElement) camBtn.parentElement.hidden = true;
+  } else if (
+    selfTile &&
+    avatarTile &&
+    window.matchMedia("(max-width: 760px)").matches
+  ) {
+    // Phones stack the panels vertically and collapse the analysis panel
+    // into a bottom drawer — the self-view would sit below the fold, so
+    // the user could never check whether their face is in frame. Float it
+    // as a small overlay on the companion tile instead.
+    avatarTile.appendChild(selfTile);
+    selfTile.classList.add("dlv-self-overlay");
   }
   let micOn = true;
   let camOn = videoOn;
@@ -1846,16 +1857,6 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
       // The promise resolves while the silence window finishes; emit awaits it.
       vad.specPromise = asr.transcribe(f32);
       vad.specLocal = true;
-    } else if (cloudAsrOk) {
-      vad.specTs = Date.now();
-      // Server-ASR path: upload the clip NOW so server transcription runs
-      // during the silence window too. The server caches it by ts and the
-      // final emit references it instead of re-uploading.
-      try {
-        const wav = encodeWavPcm16(pcm16, 16000);
-        setStateValue("spec_utterance", { pcm: bytesToBase64(wav), ts: vad.specTs });
-      } catch (err) { /* ignore */ }
-      vad.specLocal = false;
     }
   }
 
@@ -1864,8 +1865,11 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
       emitUtteranceInner();
     } catch (err) {
       console.error("emitUtterance failed", err);
+      setCaption(L.call_turn_failed || "That turn did not go through — please say it again.");
+      setStatus(L.call_turn_failed || "Please say that again.");
       // Never wedge the turn state: reset so the next utterance is clean.
       vad.inSpeech = false;
+      vad.awaitingReply = false;
       vad.speechTicks = 0;
       vad.silenceTicks = 0;
       vad.speechStartSample = 0;
@@ -1972,7 +1976,7 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
       if (active(f) && active(f - 1) && active(f - 2)) { last = f; break; }
     }
     if (last < 0 || last <= first) return pcm16;
-    const marginFrames = Math.floor(0.3 / 0.0125);
+    const marginFrames = Math.floor(0.5 / 0.0125);
     const startFrame = Math.max(0, first - marginFrames);
     const endFrame = Math.min(nFrames - 1, last + marginFrames);
     const startSample = startFrame * hop;
@@ -2162,6 +2166,12 @@ function createSession(root, parentElement, cfg, setStateValue, setTriggerValue)
       local = true;
     } else if (st === "loading") {
       label = L.vp_loading || "Voice: cloud (on-device model downloading)";
+      const prog = asr && typeof asr.progress === "number" ? asr.progress : null;
+      if (prog != null && prog > 0) {
+        label = `${label} ${Math.round(prog * 100)}%`;
+      } else if (asr && asr.loadedBytes > 1048576) {
+        label = `${label} ${Math.round(asr.loadedBytes / 1048576)} MB`;
+      }
     } else if (running) {
       label = L.vp_cloud || "Voice: cloud";
     }

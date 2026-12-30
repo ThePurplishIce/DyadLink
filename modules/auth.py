@@ -669,7 +669,7 @@ def logout_to_fresh_token() -> None:
 
 def render_auth_controls() -> None:
     """Sidebar optional login/register UI."""
-    if not st.session_state.get("external_processing_consent_v3"):
+    if not st.session_state.get("external_processing_consent_v4"):
         return
     account = current_account()
     with st.sidebar:
@@ -697,54 +697,60 @@ def render_auth_controls() -> None:
         notice = st.session_state.pop("auth_notice", None)
         if notice:
             st.info(notice)
-        mode = st.radio(
-            tr("auth_mode"),
-            [tr("auth_login"), tr("auth_register")],
-            horizontal=True,
-            key="auth_mode_radio",
-            label_visibility="collapsed",
-        )
-        is_register = mode == tr("auth_register")
-        with st.form("auth_sidebar_form", clear_on_submit=False):
-            username = st.text_input(
-                tr("auth_username"), key="auth_username_input"
-            )
-            password = st.text_input(
-                tr("auth_password"),
-                key="auth_password_input",
-                type="password",
-                help=tr("auth_password_help"),
-            )
-            submitted = st.form_submit_button(
-                tr("auth_submit_register" if is_register else "auth_submit_login"),
-                type="primary",
-                width="stretch",
-            )
-        if not submitted:
-            return
-        if not username.strip() or not password:
-            st.error(tr("auth_error_required"))
-            return
-        try:
-            if is_register:
-                account = create_account(username, password)
-            else:
-                account = verify_account(username, password)
-                if not account:
-                    st.error(tr("auth_error_invalid"))
-                    return
-        except AuthError as error:
-            st.error(tr(error.code))
-            return
+        render_login_register_form()
 
-        result = bind_account_to_current_token(account)
-        if result.get("switched") or result.get("merged"):
-            reset_token_bound_state()
-        st.session_state["auth_notice"] = tr(
-            "auth_success_register" if is_register else "auth_success_login"
+
+def render_login_register_form(key_suffix: str = "") -> None:
+    # ``key_suffix`` namespaces widget keys so the same form can also render
+    # inline on pages that need an account (e.g. the family portal).
+    mode = st.radio(
+        tr("auth_mode"),
+        [tr("auth_login"), tr("auth_register")],
+        horizontal=True,
+        key=f"auth_mode_radio{key_suffix}",
+        label_visibility="collapsed",
+    )
+    is_register = mode == tr("auth_register")
+    with st.form(f"auth_sidebar_form{key_suffix}", clear_on_submit=False):
+        username = st.text_input(
+            tr("auth_username"), key=f"auth_username_input{key_suffix}"
         )
-        if result.get("merged"):
-            st.session_state["auth_notice"] += " " + tr("auth_merged")
-        if result.get("cross_account_blocked"):
-            st.session_state["auth_notice"] += " " + tr("auth_cross_blocked")
-        st.rerun()
+        password = st.text_input(
+            tr("auth_password"),
+            key=f"auth_password_input{key_suffix}",
+            type="password",
+            help=tr("auth_password_help"),
+        )
+        submitted = st.form_submit_button(
+            tr("auth_submit_register" if is_register else "auth_submit_login"),
+            type="primary",
+            width="stretch",
+        )
+    if not submitted:
+        return
+    if not username.strip() or not password:
+        st.error(tr("auth_error_required"))
+        return
+    try:
+        if is_register:
+            account = create_account(username, password)
+        else:
+            account = verify_account(username, password)
+            if not account:
+                st.error(tr("auth_error_invalid"))
+                return
+    except AuthError as error:
+        st.error(tr(error.code))
+        return
+
+    result = bind_account_to_current_token(account)
+    if result.get("switched") or result.get("merged"):
+        reset_token_bound_state()
+    st.session_state["auth_notice"] = tr(
+        "auth_success_register" if is_register else "auth_success_login"
+    )
+    if result.get("merged"):
+        st.session_state["auth_notice"] += " " + tr("auth_merged")
+    if result.get("cross_account_blocked"):
+        st.session_state["auth_notice"] += " " + tr("auth_cross_blocked")
+    st.rerun()

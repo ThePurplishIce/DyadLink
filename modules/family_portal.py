@@ -11,9 +11,14 @@ from modules.i18n import tr
 def run() -> None:
     account = auth.current_account()
     st.title(tr("family_portal_title"))
-    st.caption(tr("family_portal_copy"))
+    # Rendered as body text, not a caption: greyed-out small print fails the
+    # contrast needed by the people this page is for.
+    st.write(tr("family_portal_copy"))
     if not account:
         st.info(tr("family_portal_requires_account"))
+        # The sidebar form is easy to miss; offer the same login/register
+        # form right where the requirement is stated.
+        auth.render_login_register_form(key_suffix="_family")
         return
 
     username_key = str(account["username_key"])

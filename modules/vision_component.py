@@ -170,6 +170,11 @@ _VISION_CSS = """
 .dlv-mutebadge .ic-on { display: none; }
 .dlv-mutebadge .ic-off { display: block; }
 .dlv.voice .dlv-self-tile { display: none; }
+.dlv-self-overlay {
+  position: absolute !important; top: 0.5rem; right: 0.5rem; z-index: 8;
+  width: min(34%, 8.5rem) !important; height: auto !important; aspect-ratio: 3 / 4 !important;
+  border-radius: 0.7rem !important; box-shadow: 0 6px 18px rgba(11, 27, 51, 0.35);
+}
 
 /* voice strip */
 .dlv-voice { padding: 0.55rem 0.65rem 0.45rem; border: 1px solid var(--line); border-radius: 0.8rem; background: rgba(255, 255, 255, 0.85); }
@@ -376,7 +381,9 @@ _VISION_CSS = """
   .dlv-round, .dlv-start, .dlv-start:hover:not(:disabled), .dlv-stop, .dlv-stop:hover:not(:disabled) { width: 3.3rem; height: 3.3rem; }
 }
 @media (min-width: 761px) {
-  .dlv-panels, .dlv.voice .dlv-panels { grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); }
+  .dlv-panels { grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); }
+  .dlv.voice .dlv-panels { grid-template-columns: minmax(0, 1fr); }
+  .dlv.voice .dlv-analysis { max-width: 46rem; margin: 0 auto; width: 100%; }
   .dlv-analysis { justify-content: flex-end; }
   .dlv-self-tile { height: auto; aspect-ratio: 4 / 3; }
   .dlv-avatar-tile { height: clamp(16rem, calc(100dvh - 26rem), 34rem); flex: none; }
@@ -508,6 +515,7 @@ def _component_strings() -> dict[str, str]:
         "call_muted_hint": tr("call_muted_hint"),
         "call_queued": tr("call_queued"),
         "call_not_heard": tr("call_not_heard"),
+        "call_turn_failed": tr("call_turn_failed"),
         "cloud_asr_needed": tr("cloud_asr_needed"),
         "call_error": tr("call_error"),
         "call_peer_name": tr("call_peer_name"),
@@ -573,7 +581,7 @@ def mount_vision_observer(
     personal_change_enabled: bool = False,
     dev_mode: bool = False,
     slow_speech: bool = False,
-    cloud_asr_consent: bool = True,
+    cloud_asr_consent: bool = False,
 ):
     """Mount the observation component and return its ``ComponentResult``.
 

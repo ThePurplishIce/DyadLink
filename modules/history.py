@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from html import escape
+from zoneinfo import ZoneInfo
 
 import streamlit as st
 
@@ -14,6 +15,8 @@ from modules.browser_history import (
 from modules.i18n import tr
 from modules.ui import render_brand
 
+_USER_TIMEZONE = ZoneInfo("Asia/Hong_Kong")
+
 
 def _group_by_date(
     entries: list[dict[str, object]],
@@ -23,7 +26,7 @@ def _group_by_date(
     for entry in entries:
         ts = entry.get("ts")
         if isinstance(ts, (int, float)) and ts > 0:
-            label = datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
+            label = datetime.fromtimestamp(ts, _USER_TIMEZONE).strftime("%Y-%m-%d")
         else:
             label = tr("history_undated")
         if label != current_label:
@@ -41,6 +44,9 @@ def main() -> None:
         f'<h1 class="page-title">{tr("history_title")}</h1>',
         unsafe_allow_html=True,
     )
+    notice = st.session_state.pop("history_notice", None)
+    if notice:
+        st.success(notice)
 
     entries = get_browser_history()
     if not entries:
@@ -52,7 +58,7 @@ def main() -> None:
             for entry in day_entries:
                 ts = entry.get("ts")
                 time_label = (
-                    datetime.fromtimestamp(ts).strftime("%H:%M")
+                    datetime.fromtimestamp(ts, _USER_TIMEZONE).strftime("%H:%M")
                     if isinstance(ts, (int, float)) and ts > 0
                     else ""
                 )
@@ -76,9 +82,30 @@ def main() -> None:
                         key=f"history_del_{mid}",
                         help=tr("history_delete_one"),
                     ):
-                        delete_browser_entry(str(mid))
-                        st.session_state["history_notice"] = tr("history_deleted_one")
+                        st.session_state["history_delete_confirm_mid"] = str(mid)
                         st.rerun()
+                if st.session_state.get("history_delete_confirm_mid") == str(mid):
+                    st.warning(tr("history_delete_confirm_title"))
+                    yes, no = st.columns(2)
+                    with yes:
+                        if st.button(
+                            tr("history_delete_confirm_yes"),
+                            key=f"history_del_yes_{mid}",
+                            type="primary",
+                        ):
+                            delete_browser_entry(str(mid))
+                            st.session_state.pop("history_delete_confirm_mid", None)
+                            st.session_state["history_notice"] = tr(
+                                "history_deleted_one"
+                            )
+                            st.rerun()
+                    with no:
+                        if st.button(
+                            tr("history_delete_confirm_no"),
+                            key=f"history_del_no_{mid}",
+                        ):
+                            st.session_state.pop("history_delete_confirm_mid", None)
+                            st.rerun()
 
     st.caption(tr("history_storage_note"))
 
@@ -89,7 +116,7 @@ def main() -> None:
             for entry in day_entries:
                 ts = entry.get("ts")
                 time_label = (
-                    datetime.fromtimestamp(ts).strftime("%H:%M")
+                    datetime.fromtimestamp(ts, _USER_TIMEZONE).strftime("%H:%M")
                     if isinstance(ts, (int, float)) and ts > 0
                     else ""
                 )
@@ -129,9 +156,6 @@ def main() -> None:
             if st.button(tr("history_clear_no"), key="history_clear_no"):
                 st.session_state.pop("history_confirm_clear", None)
                 st.rerun()
-    notice = st.session_state.pop("history_notice", None)
-    if notice:
-        st.success(notice)
 
 
 if __name__ == "__main__":

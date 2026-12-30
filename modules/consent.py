@@ -12,8 +12,36 @@ from modules.i18n import render_language_selector, tr
 from modules.ui import render_brand
 
 
-CONSENT_SESSION_KEY = "external_processing_consent_v3"
+CONSENT_SESSION_KEY = "external_processing_consent_v4"
 CONSENT_TERMINATED_KEY = "external_processing_consent_terminated"
+CLOUD_ASR_CONSENT_VERSION = 1
+
+
+def _load_cloud_asr_consent(settings: dict) -> bool:
+    """Require an explicit opt-in after the merged-consent rollout."""
+    if settings.get("cloud_asr_consent_version") != CLOUD_ASR_CONSENT_VERSION:
+        settings["cloud_asr_consent"] = False
+        settings["cloud_asr_consent_version"] = CLOUD_ASR_CONSENT_VERSION
+        session_store.save_settings(current_token(), settings)
+    return bool(settings.get("cloud_asr_consent", False))
+
+
+def _save_sensor_consent(enabled: bool) -> None:
+    st.session_state["sensor_consent"] = enabled
+    settings = session_store.get_settings(current_token())
+    settings["sensor_consent"] = enabled
+    session_store.save_settings(current_token(), settings)
+
+
+def _on_sensor_toggle() -> None:
+    requested = bool(st.session_state.get("sensor_consent_toggle"))
+    current = bool(st.session_state.get("sensor_consent"))
+    if requested and not current:
+        st.session_state["sensor_consent_toggle"] = False
+        st.session_state["sensor_consent_confirmation_pending"] = True
+    elif not requested and current:
+        _save_sensor_consent(False)
+        st.session_state.pop("sensor_consent_confirmation_pending", None)
 
 
 def _clear_conversation_state() -> None:
@@ -29,6 +57,12 @@ def _clear_conversation_state() -> None:
         "active_api_mode",
         "mode_notice",
         "deepseek_consent",
+        "sensor_consent",
+        "sensor_consent_toggle",
+        "sensor_consent_confirmation_pending",
+        "cloud_asr_consent",
+        "cloud_asr_consent_toggle",
+        "consent_check_cloud_asr",
         "auto_memory_log",
         "informant_report",
         "informant_report_turn",
@@ -65,6 +99,11 @@ def _clear_conversation_state() -> None:
         "family_portal_redeem_code",
         "family_portal_notice",
         "pending_reply",
+        "call_pending_transcript",
+        "call_transcript_confirmed",
+        "call_reply",
+        "call_session_had_utterance",
+        "call_capture_note_pending",
         "profile_enabled_toggle",
         "emotion_enabled_toggle",
         "family_share_enabled_toggle",
@@ -99,7 +138,7 @@ def render_required_consent() -> None:
         st.session_state[CONSENT_SESSION_KEY] = True
         settings = session_store.get_settings(current_token())
         st.session_state["sensor_consent"] = bool(settings.get("sensor_consent", False))
-        st.session_state["cloud_asr_consent"] = bool(settings.get("cloud_asr_consent", True))
+        st.session_state["cloud_asr_consent"] = _load_cloud_asr_consent(settings)
         return
 
     with st.container(key="consent_panel"):
@@ -113,6 +152,7 @@ def render_required_consent() -> None:
         st.markdown(
             f"- {tr('consent_point_ai')}\n"
             f"- {tr('consent_point_camera')}\n"
+            f"- {tr('consent_point_medical')}\n"
             f"- {tr('consent_point_control')}"
         )
         st.markdown(
@@ -122,11 +162,17 @@ def render_required_consent() -> None:
         text_consent = st.checkbox(
             tr("consent_check_text"), key="consent_check_text", value=False
         )
+        cloud_asr_consent = st.checkbox(
+            tr("consent_check_cloud_asr"),
+            key="consent_check_cloud_asr",
+            value=False,
+            help=tr("cloud_asr_toggle_help"),
+        )
         sensor_consent = st.checkbox(
             tr("consent_check_sensor"), key="consent_check_sensor", value=False
         )
         st.session_state["sensor_consent"] = bool(sensor_consent)
-        st.session_state["cloud_asr_consent"] = True
+        st.session_state["cloud_asr_consent"] = bool(cloud_asr_consent)
         agree_column, decline_column = st.columns(2, gap="medium")
         with agree_column:
             agree = st.button(
@@ -149,7 +195,8 @@ def render_required_consent() -> None:
         token = current_token()
         settings = session_store.get_settings(token)
         settings["sensor_consent"] = bool(sensor_consent)
-        settings["cloud_asr_consent"] = True
+        settings["cloud_asr_consent"] = bool(cloud_asr_consent)
+        settings["cloud_asr_consent_version"] = CLOUD_ASR_CONSENT_VERSION
         session_store.save_settings(token, settings)
         st.session_state[CONSENT_SESSION_KEY] = True
         st.session_state[CONSENT_TERMINATED_KEY] = False
@@ -177,17 +224,34 @@ def render_consent_controls() -> None:
             value=sensor_now,
             key="sensor_consent_toggle",
             help=tr("sensor_toggle_help"),
+            on_change=_on_sensor_toggle,
         )
-        if sensor_new != sensor_now:
-            st.session_state["sensor_consent"] = sensor_new
-            token = current_token()
-            settings = session_store.get_settings(token)
-            settings["sensor_consent"] = sensor_new
-            session_store.save_settings(token, settings)
-            st.rerun()
+        if st.session_state.get("sensor_consent_confirmation_pending"):
+            @st.dialog(tr("sensor_confirm_title"), width="small")
+            def _confirm_sensor_enable() -> None:
+                st.write(tr("sensor_confirm_copy"))
+                yes, no = st.columns(2)
+                with yes:
+                    if st.button(
+                        tr("sensor_confirm_yes"),
+                        type="primary",
+                        key="sensor_confirm_yes",
+                    ):
+                        _save_sensor_consent(True)
+                        st.session_state["sensor_consent_toggle"] = True
+                        st.session_state.pop("sensor_consent_confirmation_pending", None)
+                        st.rerun()
+                with no:
+                    if st.button(tr("sensor_confirm_no"), key="sensor_confirm_no"):
+                        st.session_state.pop(
+                            "sensor_consent_confirmation_pending", None
+                        )
+                        st.rerun()
+
+            _confirm_sensor_enable()
         if "cloud_asr_consent" not in st.session_state:
-            st.session_state["cloud_asr_consent"] = bool(
-                session_store.get_settings(current_token()).get("cloud_asr_consent", True)
+            st.session_state["cloud_asr_consent"] = _load_cloud_asr_consent(
+                session_store.get_settings(current_token())
             )
         cloud_now = bool(st.session_state.get("cloud_asr_consent", False))
         cloud_new = st.toggle(

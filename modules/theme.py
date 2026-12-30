@@ -144,6 +144,7 @@ div[data-testid="stMetric"] { padding: 0.9rem 1rem; }
 div[data-testid="stDialog"] div[role="dialog"] {
   background: var(--cream) !important; border: 4px solid var(--wood); border-radius: 28px;
   width: min(1200px, 97vw) !important; max-width: none !important;
+  max-height: 94dvh !important; overflow-y: auto !important;
 }
 div[data-testid="stPopoverBody"] {
   width: 20rem !important; min-width: 0; max-width: 94vw !important;
@@ -230,6 +231,7 @@ div[data-testid="stChatInput"] textarea::placeholder { color: var(--muted) !impo
   div[data-testid="stChatInput"] textarea { font-size: 1.05rem !important; }
 }
 .st-key-summary_button button { min-height: 3.8rem !important; }
+.st-key-history_clear_yes button { background: #b3261e !important; border-color: #861d17 !important; color: #fff !important; }
 button[data-testid="stAudioInputActionButton"] { width: 3.8rem !important; height: 3.8rem !important; border-radius: 50% !important; background: var(--leaf) !important; color: #fff !important; border: none !important; }
 
 /* ---------- notebook drawer ---------- */
@@ -279,6 +281,41 @@ body:has(.obs-open-marker) .st-key-obs_drawer_btn { right: var(--drawer-w); z-in
   body .st-key-obs_drawer_btn.st-key-obs_drawer_btn button { min-height: 3.2rem; padding: 0.3rem 0.8rem; border: var(--edge) !important; border-radius: 999px !important; writing-mode: horizontal-tb; }
   body:has(.obs-open-marker) .st-key-obs_drawer_btn { display: none; }
   :root { --drawer-w: min(380px, 96vw); }
+}
+
+/* ---------- usability round: delete keys, disabled state, spacing ---------- */
+/* item: the history delete "x" must read as a delete button, not a stray glyph */
+[class*="st-key-history_del_"] .stButton button {
+  min-width: 3rem !important; width: 100% !important;
+  padding: 0.25rem 0.3rem !important; font-size: 1.2rem !important; line-height: 1.2 !important;
+}
+
+/* item: disabled call buttons must stay readable — solid board, dark ink,
+   never translucent text floating over the 3D yard */
+.st-key-video_call_btn .stButton button:disabled, .st-key-voice_call_btn .stButton button:disabled,
+.st-key-hero_voice_cta .stButton button:disabled, .st-key-hero_video_cta .stButton button:disabled {
+  background: var(--paper) !important; opacity: 1 !important;
+  border: var(--edge) !important; box-shadow: var(--lip) !important;
+}
+.st-key-video_call_btn .stButton button:disabled *, .st-key-voice_call_btn .stButton button:disabled *,
+.st-key-hero_voice_cta .stButton button:disabled *, .st-key-hero_video_cta .stButton button:disabled * {
+  color: var(--ink) !important;
+}
+
+/* item: scrolling never hides content behind the fixed dock or the input bar */
+html { scroll-padding-top: 7.5rem; scroll-padding-bottom: 7rem; }
+div[data-testid="stChatMessage"] { scroll-margin-top: 7.5rem; scroll-margin-bottom: 7rem; }
+.stMainBlockContainer { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px)) !important; }
+@media (max-width: 900px) {
+  html { scroll-padding-top: 11.5rem; }
+  div[data-testid="stChatMessage"] { scroll-margin-top: 11.5rem; }
+  .stMainBlockContainer { margin-top: 11rem; }
+}
+/* item: keep the bottom bar clear of the Streamlit hosted-app badge on phones */
+@media (max-width: 640px) {
+  [data-testid="stBottomBlockContainer"] {
+    padding-bottom: calc(2.6rem + env(safe-area-inset-bottom, 0px)) !important;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }

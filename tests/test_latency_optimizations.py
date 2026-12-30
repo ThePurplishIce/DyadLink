@@ -1,6 +1,7 @@
-"""Latency-optimisation tests: clause-split first audio + speculative ASR."""
+"""Latency-optimisation tests for the voice pipeline."""
 
 import time
+from pathlib import Path
 
 from modules.home import claim_speculative_asr, start_speculative_asr
 from modules.voice_turn import VoiceTurnState, run_voice_turn
@@ -60,3 +61,9 @@ def test_speculative_asr_cache_roundtrip():
 
 def test_speculative_asr_unknown_key_misses():
     assert claim_speculative_asr("tok:never-seen") is None
+
+
+def test_cloud_audio_is_not_speculatively_uploaded_before_the_final_turn():
+    source = Path("components/vision/main.js").read_text(encoding="utf-8")
+    assert 'setStateValue("spec_utterance", { pcm:' not in source
+    assert 'setStateValue("utterance", obj)' in source

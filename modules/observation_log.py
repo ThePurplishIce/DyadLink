@@ -1,6 +1,7 @@
 import math
 from datetime import datetime
 from html import escape
+from zoneinfo import ZoneInfo
 
 import streamlit as st
 
@@ -11,6 +12,7 @@ from modules.i18n import tr
 from modules.text_features import merge_utterance_metrics
 from modules.wellbeing import render_panel as render_wellbeing_panel
 
+_USER_TIMEZONE = ZoneInfo("Asia/Hong_Kong")
 
 DIMENSION_LABEL_KEYS = {
     "memory": "observation_memory",
@@ -187,16 +189,45 @@ def _badge(label_key: str, style: str) -> None:
 
 
 def _format_report_text(report: dict[str, object]) -> str:
+    report = report if isinstance(report, dict) else {}
+    crisis_events = [
+        event
+        for event in st.session_state.get("crisis_events", [])
+        if isinstance(event, dict)
+    ]
     lines = []
-    if st.session_state.get("crisis_flagged"):
-        lines += [f"**{tr('informant_report_crisis')}**", ""]
+    if crisis_events:
+        lines += [
+            f"## {tr('crisis_event_heading')}",
+            tr("informant_report_crisis"),
+            "",
+        ]
+        for event in crisis_events:
+            quote = str(event.get("quote", "")).replace("`", "'").replace("\n", " ")
+            lines += [
+                tr("crisis_event_time", time=event.get("time", "")),
+                f"> {quote}",
+                tr(
+                    "crisis_event_means",
+                    medication=tr(
+                        "crisis_yes" if event.get("mentions_medication") else "crisis_no"
+                    ),
+                    means=tr("crisis_yes" if event.get("mentions_means") else "crisis_no"),
+                ),
+                "",
+            ]
     lines += [
         f"# {tr('informant_report_title')}",
+        tr("informant_report_disclaimer"),
         f"{tr('informant_report_date')}: {report.get('report_date', '')}",
         tr("informant_report_turn").format(turn=report.get("turn", "")),
         "",
         f"## {tr('informant_report_overall')}",
-        str(report.get("overall_impression", "")),
+        (
+            tr("informant_report_crisis_overall")
+            if crisis_events
+            else str(report.get("overall_impression", ""))
+        ),
         "",
         f"## {tr('informant_report_observations')}",
     ]
@@ -205,12 +236,20 @@ def _format_report_text(report: dict[str, object]) -> str:
         lines.append(tr("informant_report_no_observations"))
     for observation in observations:
         domain = tr(_domain_label_key(observation.get("domain")))
-        impact = str(observation.get("functional_impact", ""))
-        lines.append(f"- [{domain} | {impact}] {observation.get('observation', '')}")
+        impact = str(observation.get("functional_impact", "none")).casefold()
+        impact_label = tr(f"informant_impact_{impact}")
+        lines.append(
+            f"- [{domain} | {impact_label}] {observation.get('observation', '')}"
+        )
     lines += [
         "",
-        f"{tr('informant_report_concern')}: "
-        f"{report.get('informant_concern_level', '')}",
+        (
+            tr("informant_concern_high")
+            if crisis_events
+            else tr(
+                f"informant_concern_{str(report.get('informant_concern_level', 'low')).casefold()}"
+            )
+        ),
     ]
     vocals = _vocal_samples()
     if vocals:
@@ -356,26 +395,72 @@ def _render_ecog_radar() -> None:
 
 def _render_informant_report() -> None:
     report = st.session_state.get("informant_report")
-    if not report:
+    crisis_events = [
+        event
+        for event in st.session_state.get("crisis_events", [])
+        if isinstance(event, dict)
+    ]
+    if not report and not crisis_events:
         st.caption(tr("informant_report_empty"))
         return
 
     with st.container(border=True):
-        if st.session_state.get("crisis_flagged"):
+        if crisis_events:
             st.markdown(
-                f'<div class="crisis-card">{tr("informant_report_crisis")}</div>',
+                f'<div class="crisis-card"><strong>{escape(tr("crisis_event_heading"))}</strong>'
+                f'<br>{escape(tr("informant_report_crisis"))}</div>',
                 unsafe_allow_html=True,
             )
+            for event in crisis_events:
+                st.caption(tr("crisis_event_time", time=event.get("time", "")))
+                st.text(
+                    tr("crisis_event_quote", quote=str(event.get("quote", ""))[:600])
+                )
+                st.caption(
+                    tr(
+                        "crisis_event_means",
+                        medication=tr(
+                            "crisis_yes"
+                            if event.get("mentions_medication")
+                            else "crisis_no"
+                        ),
+                        means=tr(
+                            "crisis_yes" if event.get("mentions_means") else "crisis_no"
+                        ),
+                    )
+                )
+        if not report:
+            st.markdown(
+                f"**{tr('informant_report_concern')}: "
+                f"{tr('informant_concern_high')}**"
+            )
+            st.download_button(
+                tr("report_download"),
+                data=_format_report_text({}),
+                file_name="dyadlink_informant_report_crisis.md",
+                mime="text/markdown",
+                width="stretch",
+            )
+            return
         st.markdown(f"**{tr('informant_report_title')}**")
+        st.caption(tr("informant_report_disclaimer"))
 
-        concern = str(report.get("informant_concern_level", "low")).casefold()
+        concern = (
+            "high"
+            if crisis_events
+            else str(report.get("informant_concern_level", "low")).casefold()
+        )
         _badge(
             f"informant_concern_{concern}",
             CONCERN_STYLES.get(concern, CONCERN_STYLES["low"]),
         )
         st.caption(tr("informant_report_turn").format(turn=report.get("turn", "")))
 
-        overall = report.get("overall_impression", "")
+        overall = (
+            tr("informant_report_crisis_overall")
+            if crisis_events
+            else report.get("overall_impression", "")
+        )
         if overall:
             st.markdown(f"**{tr('informant_report_overall')}**")
             st.text(overall)
@@ -671,7 +756,10 @@ def _render_trends() -> None:
         key="trend_pick",
     )
     points = series[pick][-30:]
-    xs = [datetime.fromtimestamp(t).strftime("%m-%d %H:%M") for t, _ in points]
+    xs = [
+        datetime.fromtimestamp(t, _USER_TIMEZONE).strftime("%m-%d %H:%M")
+        for t, _ in points
+    ]
     ys = [v for _, v in points]
     fig = go.Figure(
         go.Scatter(
@@ -779,7 +867,7 @@ def _render_baseline() -> None:
             unsafe_allow_html=True,
         )
     n = int(max((info.get("n") or 0 for info in results.values()), default=0))
-    st.caption(tr("baseline_samples", n=n))
+    st.caption(tr("baseline_samples", n=n + 1))
     span_max = float(
         max((info.get("span") or 0 for info in results.values()), default=0)
     )
@@ -851,14 +939,18 @@ def render_observation_panel() -> None:
         has_vision = bool(st.session_state.get("vision_captures") or [])
         if not has_speech and not has_vision:
             st.caption(tr("observation_text_only"))
-        _render_speech_metrics()
-        _render_vision_metrics()
-        _render_linguistic_metrics()
-        with st.expander(tr("ecog_map_title")):
+        # Raw numbers and z-scores are meaningless to most families — they
+        # stay available for clinicians or researchers, but folded away by
+        # default behind a plain-language heading.
+        with st.expander(tr("observation_technical_details"), expanded=False):
+            _render_speech_metrics()
+            _render_vision_metrics()
+            _render_linguistic_metrics()
+            st.markdown(f"**{tr('ecog_map_title')}**")
             st.markdown(tr("ecog_map_body"))
-        _render_trends()
-        _render_baseline()
-        _render_ecog_radar()
+            _render_trends()
+            _render_baseline()
+            _render_ecog_radar()
         st.markdown(f"**{tr('observation_notes_title')}**")
 
         notes = st.session_state.get("auto_memory_log", [])
@@ -878,8 +970,9 @@ def render_observation_panel() -> None:
             note = notes[index]
             created_at = note.get("created_at")
             if isinstance(created_at, (int, float)) and created_at > 0:
-                date_label = datetime.fromtimestamp(created_at).strftime("%Y-%m-%d")
-                time_label = datetime.fromtimestamp(created_at).strftime("%H:%M")
+                local_time = datetime.fromtimestamp(created_at, _USER_TIMEZONE)
+                date_label = local_time.strftime("%Y-%m-%d")
+                time_label = local_time.strftime("%H:%M")
             else:
                 date_label = ""
                 time_label = ""

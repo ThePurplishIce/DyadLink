@@ -379,7 +379,7 @@ function boot() {
 
   function tick() {
     requestAnimationFrame(tick);
-    if (!running) return;
+    if (!running || document.querySelector('[data-testid="stDialog"], [role="dialog"]')) return;
     const dt = Math.min(clock.getDelta(), 0.1);
     const t = clock.elapsedTime;
     if (!REDUCED) {

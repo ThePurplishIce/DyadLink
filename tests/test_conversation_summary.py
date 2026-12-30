@@ -331,3 +331,26 @@ def test_informant_report_generates_automatically_at_fifth_turn() -> None:
                             == "User reported repeated forgetting."
                         )
                         assert not app.exception
+
+
+def test_reply_prompt_limits_consecutive_probing() -> None:
+    from modules.deepseek_service import _build_reply_request
+
+    messages = [
+        {"role": "user", "content": "我今天去散步了。"},
+        {"role": "assistant", "content": "聽起來不錯。你先做了什麼？"},
+        {"role": "user", "content": "先換鞋出門。"},
+        {"role": "assistant", "content": "然後呢？去了哪裡？"},
+        {"role": "user", "content": "去了公園。"},
+    ]
+    request_messages, _ = _build_reply_request(messages, 3, "简体中文", False)
+    system = request_messages[0]["content"]
+    assert "這一輪請不要提問" in system
+
+    messages_casual = [
+        {"role": "user", "content": "我今天去散步了。"},
+        {"role": "assistant", "content": "聽起來真舒服。"},
+        {"role": "user", "content": "是啊，天氣好。"},
+    ]
+    request_messages, _ = _build_reply_request(messages_casual, 2, "简体中文", False)
+    assert "這一輪請不要提問" not in request_messages[0]["content"]

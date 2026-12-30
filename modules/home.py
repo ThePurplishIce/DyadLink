@@ -39,12 +39,20 @@ from modules.emotion import is_emotionally_distressed
 from modules.i18n import (
     get_response_language,
     get_speech_language,
+    get_ui_language,
     get_tts_voice,
     localize_service_error,
     tr,
 )
 from modules import session_store
-from modules.crisis import detects_crisis
+from modules.crisis import (
+    classify_crisis_with_model,
+    confirms_crisis_check,
+    crisis_event,
+    detects_ambiguous_crisis,
+    detects_crisis,
+    detects_gas_hazard,
+)
 from modules.pii_guard import detect_pii
 from modules.medical_safety import detects_emergency_symptom, requires_medical_disclaimer
 from modules.memory_extractor import (
@@ -133,6 +141,13 @@ def _initialize_state() -> None:
     st.session_state.setdefault("asr_duration_ms", 0)
     st.session_state.setdefault("tts_autoplay_pending", None)
     st.session_state.setdefault("informant_report", None)
+    if not isinstance(st.session_state.get("crisis_events"), list):
+        saved_crisis_events = session_store.get_extra(current_token(), "crisis_events")
+        st.session_state["crisis_events"] = (
+            saved_crisis_events if isinstance(saved_crisis_events, list) else []
+        )
+    if st.session_state["crisis_events"]:
+        st.session_state["crisis_flagged"] = True
     if st.session_state["informant_report"] is None:
         saved_report = session_store.get_extra(current_token(), "informant_report")
         if isinstance(saved_report, dict):
@@ -169,9 +184,17 @@ def _reset_conversation() -> None:
     st.session_state["tts_autoplay_pending"] = None
     st.session_state["informant_report"] = None
     st.session_state["informant_report_turn"] = 0
+    st.session_state.pop("crisis_flagged", None)
+    st.session_state["crisis_events"] = []
+    st.session_state.pop("crisis_check_pending", None)
     st.session_state.pop("call_reply", None)
+    st.session_state.pop("call_pending_transcript", None)
+    st.session_state.pop("call_transcript_confirmed", None)
+    st.session_state.pop("call_session_had_utterance", None)
+    st.session_state.pop("call_capture_note_pending", None)
     token = current_token()
     if token:
+        session_store.clear_extra(token, "crisis_events")
         # A conversation reset discards its derived preferences/emotion with
         # it; these are never allowed to outlive the evidence they came from.
         session_store.clear_companion_data(token)
@@ -602,8 +625,45 @@ def _append_user_message(
     st.session_state.pop("personal_change_feedback", None)
     st.session_state["session_had_input"] = True
 
-    if detects_crisis(clean_content):
+    pending_crisis_check = st.session_state.pop("crisis_check_pending", None)
+    affirmed_check = bool(
+        pending_crisis_check and confirms_crisis_check(clean_content)
+    )
+    rule_hit = detects_crisis(clean_content) or affirmed_check
+    # Dual detection: the keyword rules are the always-on floor; the model
+    # classifier is the second pass that catches indirect or euphemistic
+    # expressions the regexes cannot enumerate. It runs only when the rules
+    # are silent, and it can only add detections, never suppress them.
+    model_hit = False
+    if not rule_hit and api_key and live_enabled:
+        model_hit = classify_crisis_with_model(api_key, clean_content)
+    if rule_hit or model_hit:
         st.session_state["crisis_flagged"] = True
+        st.session_state["obs_drawer_open"] = True
+        events = st.session_state.setdefault("crisis_events", [])
+        event_text = (
+            f"{pending_crisis_check}\n{clean_content}"
+            if affirmed_check
+            else clean_content
+        )
+        event = crisis_event(event_text)
+        events.append(event)
+        session_store.save_extra(current_token(), "crisis_events", events)
+        note = {
+            "id": uuid.uuid4().hex[:12],
+            "theme": "安全关注",
+            "summary": tr("crisis_observation_note"),
+            "ecog_dimension": "medication"
+            if event["mentions_medication"]
+            else "none",
+            "risk_flag": "concern",
+            "source_quote": event["quote"],
+            "created_at": time.time(),
+            "source": "local_safety_rule",
+        }
+        notes = st.session_state.setdefault("auto_memory_log", [])
+        notes.append(note)
+        session_store.save_extra(current_token(), "memory_log", notes)
         st.session_state["chat_messages"].append(
             {"role": "user", "content": clean_content, "scope_blocked": True}
         )
@@ -612,6 +672,43 @@ def _append_user_message(
                 "role": "assistant",
                 "content": tr("crisis_response"),
                 "mode": "crisis",
+                "scope_blocked": True,
+                "speech_language": get_speech_language(),
+            }
+        )
+        st.session_state["tts_autoplay_pending"] = (
+            len(st.session_state["chat_messages"]) - 1
+        )
+        return
+
+    if detects_ambiguous_crisis(clean_content):
+        st.session_state["crisis_check_pending"] = clean_content
+        st.session_state["chat_messages"].append(
+            {"role": "user", "content": clean_content, "scope_blocked": True}
+        )
+        st.session_state["chat_messages"].append(
+            {
+                "role": "assistant",
+                "content": tr("crisis_clarify_response"),
+                "mode": "crisis-check",
+                "scope_blocked": True,
+                "speech_language": get_speech_language(),
+            }
+        )
+        st.session_state["tts_autoplay_pending"] = (
+            len(st.session_state["chat_messages"]) - 1
+        )
+        return
+
+    if detects_gas_hazard(clean_content):
+        st.session_state["chat_messages"].append(
+            {"role": "user", "content": clean_content, "scope_blocked": True}
+        )
+        st.session_state["chat_messages"].append(
+            {
+                "role": "assistant",
+                "content": tr("gas_emergency_response"),
+                "mode": "gas-guard",
                 "scope_blocked": True,
                 "speech_language": get_speech_language(),
             }
@@ -1243,6 +1340,32 @@ def _play_message_button(message: dict, message_index: int) -> None:
             st.warning(tr("tts_error"))
 
 
+def _render_crisis_hotlines() -> None:
+    language = get_ui_language()
+    if language == "zh-Hans":
+        links = (
+            ("12356 · 心理援助", "tel:12356"),
+            ("120 · 急救", "tel:120"),
+        )
+    elif language == "zh-Hant":
+        links = (
+            ("2389 2222 · 撒瑪利亞防止自殺會", "tel:23892222"),
+            ("2382 0000 · 生命熱線", "tel:23820000"),
+            ("18111 · 情緒通", "tel:18111"),
+            ("999 · 緊急求助", "tel:999"),
+        )
+    else:
+        links = (
+            ("988 · Call or text (US/Canada)", "tel:988"),
+            ("911 · Emergency (US/Canada)", "tel:911"),
+        )
+    st.caption(tr("crisis_hotlines_heading"))
+    columns = st.columns(min(2, len(links)))
+    for index, (label, url) in enumerate(links):
+        with columns[index % len(columns)]:
+            st.markdown(f"[{label}]({url})")
+
+
 def _render_conversation(api_key: str | None, live_enabled: bool) -> None:
     manual_audio = st.session_state.pop("tts_manual_audio", None)
     if manual_audio:
@@ -1263,6 +1386,23 @@ def _render_conversation(api_key: str | None, live_enabled: bool) -> None:
                     unsafe_allow_html=True,
                 )
                 st.caption(tr("crisis_badge"))
+                _render_crisis_hotlines()
+                _autoplay_assistant_message(message, message_index)
+                _play_message_button(message, message_index)
+                continue
+            if message["role"] == "assistant" and message.get("mode") == "gas-guard":
+                st.markdown(
+                    f'<div class="crisis-card">{escape(message["content"])}</div>',
+                    unsafe_allow_html=True,
+                )
+                _autoplay_assistant_message(message, message_index)
+                _play_message_button(message, message_index)
+                continue
+            if message["role"] == "assistant" and message.get("mode") == "crisis-check":
+                st.markdown(
+                    f'<div class="crisis-card">{escape(message["content"])}</div>',
+                    unsafe_allow_html=True,
+                )
                 _autoplay_assistant_message(message, message_index)
                 _play_message_button(message, message_index)
                 continue
@@ -1409,9 +1549,31 @@ def _attach_speech_metric(
 
 
 def _close_vision_frame(*_args: object, **_kwargs: object) -> None:
+    _finalize_call_capture_note()
     st.session_state["vision_frame_open"] = False
     st.session_state.pop("call_reply", None)
     st.session_state.pop("vision_dialog_capture_done", None)
+    st.session_state.pop("call_session_had_utterance", None)
+
+
+def _finalize_call_capture_note() -> None:
+    capture = st.session_state.pop("call_capture_note_pending", None)
+    if not isinstance(capture, dict):
+        return
+    capture_id = capture.get("capture_id")
+    st.session_state.setdefault("chat_messages", []).append(
+        {
+            "role": "assistant",
+            "content": tr(
+                "vision_chat_note"
+                if capture.get("face_ratio") is not None
+                else "voice_chat_note"
+            ),
+            "mode": "vision-note",
+            "ui_only": True,
+            "vision_capture_id": capture_id,
+        }
+    )
 
 
 def _call_reply_payload(
@@ -1512,10 +1674,8 @@ def _handle_call_utterance(
     ``data.call_reply``. A fragment rerun pushes the new data to the
     already-mounted component so it can play the reply.
     """
-    # Speculative clip upload: the browser sends the audio the moment
-    # silence crosses 500ms — before the turn-end cutoff — so server-side
-    # transcription overlaps the remaining silence window. Start ASR on the
-    # voice pool; the final utterance event claims the result by ts.
+    # Accept a legacy speculative event from an already-mounted component;
+    # current clients upload cloud audio only once, with the finished turn.
     cloud_asr_ok = bool(st.session_state.get("cloud_asr_consent", False))
     if hasattr(res, "get"):
         spec = res.get("spec_utterance") if cloud_asr_ok else None
@@ -1547,22 +1707,51 @@ def _handle_call_utterance(
     if not isinstance(utterance, dict):
         return
     utterance_id = utterance.get("ts")
+    confirmed = st.session_state.get("call_transcript_confirmed")
+    pending_transcript = st.session_state.get("call_pending_transcript")
+    is_confirmed = (
+        isinstance(confirmed, dict) and confirmed.get("id") == utterance_id
+    )
     if (
         utterance_id is None
-        or utterance_id == st.session_state.get("call_last_utterance_ts")
+        or (
+            utterance_id == st.session_state.get("call_last_utterance_ts")
+            and not is_confirmed
+        )
+        or (
+            isinstance(pending_transcript, dict)
+            and pending_transcript.get("id") == utterance_id
+            and not is_confirmed
+        )
     ):
         return
     st.session_state["call_last_utterance_ts"] = utterance_id
+
+    def _reply(text: str, audio: bytes | None = None) -> None:
+        st.session_state["call_reply"] = _call_reply_payload(
+            utterance_id, text, audio
+        )
+        try:
+            st.rerun(scope="fragment")
+        except StreamlitInvalidLayoutContextError:
+            # The dialog body can also run inside a full-app rerun (e.g. a
+            # chat message sent mid-call); fall back to an app-scoped rerun.
+            st.rerun()
 
     # Two mutually exclusive payload shapes: {text} means the browser's
     # on-device recognizer already transcribed the clip and the audio never
     # left the device; {pcm} means server-side ASR is needed. Validate the
     # client text like any other untrusted input.
-    local_text = utterance.get("text")
-    if isinstance(local_text, str):
-        local_text = local_text.strip()[:600] or None
+    if is_confirmed:
+        local_text = str(confirmed.get("text", "")).strip()[:600] or None
+        if local_text is None:
+            return
     else:
-        local_text = None
+        local_text = utterance.get("text")
+        if isinstance(local_text, str):
+            local_text = local_text.strip()[:600] or None
+        else:
+            local_text = None
 
     audio_bytes = b""
     spec_entry = None
@@ -1589,17 +1778,6 @@ def _handle_call_utterance(
         if not audio_bytes and spec_entry is None:
             return
 
-    def _reply(text: str, audio: bytes | None = None) -> None:
-        st.session_state["call_reply"] = _call_reply_payload(
-            utterance_id, text, audio
-        )
-        try:
-            st.rerun(scope="fragment")
-        except StreamlitInvalidLayoutContextError:
-            # The dialog body can also run inside a full-app rerun (e.g. a
-            # chat message sent mid-call); fall back to an app-scoped rerun.
-            st.rerun()
-
     if not live_enabled or not api_key:
         _reply(tr("call_needs_key"))
         return
@@ -1611,7 +1789,13 @@ def _handle_call_utterance(
         prewarm()
     except Exception:
         pass
-    if local_text is not None:
+    if is_confirmed:
+        transcription = TranscriptionResult(
+            text=local_text,
+            duration_ms=int((pending_transcript or {}).get("duration_ms") or 0),
+        )
+        asr_ms = int((pending_transcript or {}).get("asr_ms") or 0)
+    elif local_text is not None:
         # On-device transcription: zero ASR cost, zero audio upload. The
         # duration estimate comes from the component's utterance timing.
         dur = utterance.get("dur_ms")
@@ -1641,6 +1825,22 @@ def _handle_call_utterance(
             _reply(localize_service_error(str(error)))
             return
 
+    if not is_confirmed:
+        st.session_state["call_pending_transcript"] = {
+            "id": utterance_id,
+            "text": transcription.text[:600],
+            "duration_ms": transcription.duration_ms,
+            "asr_ms": asr_ms,
+        }
+        try:
+            st.rerun(scope="fragment")
+        except StreamlitInvalidLayoutContextError:
+            st.rerun()
+        return
+
+    st.session_state.pop("call_pending_transcript", None)
+    st.session_state.pop("call_transcript_confirmed", None)
+    st.session_state["call_session_had_utterance"] = True
     st.session_state["asr_duration_ms"] += transcription.duration_ms
     client_vocal = _valid_client_vocal(utterance.get("vocal"))
     voice_features = client_vocal
@@ -1857,7 +2057,10 @@ def _vision_dialog_body() -> None:
         session_store.get_settings(current_token()).get("personal_change_enabled")
     )
     res = mount_vision_observer(
-        autostart=False,  # explicit user action starts camera/mic (informed consent)
+        # One-click start: tapping the 视频/语音 button is itself the explicit
+        # action (after the settings-level camera/mic consent). A second
+        # "start" click inside the dialog only confused people.
+        autostart=True,
         key="vision_dialog_voice" if voice_only else "vision_dialog_capture",
         mode="call",
         video=not voice_only,
@@ -1877,17 +2080,45 @@ def _vision_dialog_body() -> None:
         # confirmation + Done button survive later fragment reruns.
         st.session_state["vision_dialog_capture_done"] = True
     if st.session_state.get("vision_dialog_capture_done"):
-        st.success(tr("vision_recorded_caption"))
+        if st.session_state.get("call_session_had_utterance"):
+            st.success(tr("vision_recorded_caption"))
+        else:
+            st.info(tr("call_no_content_saved"))
         if st.button(
             tr("vision_done_close"),
             key="vision_dialog_done",
             type="primary",
             width="stretch",
         ):
+            _finalize_call_capture_note()
             st.session_state["vision_frame_open"] = False
             st.session_state.pop("call_reply", None)
             st.session_state.pop("vision_dialog_capture_done", None)
+            st.session_state.pop("call_session_had_utterance", None)
             st.rerun()
+    pending_transcript = st.session_state.get("call_pending_transcript")
+    if isinstance(pending_transcript, dict):
+        transcript_id = pending_transcript.get("id")
+        st.caption(tr("call_transcript_review"))
+        edited_text = st.text_area(
+            tr("call_transcript_review"),
+            value=str(pending_transcript.get("text", "")),
+            key=f"call_transcript_edit_{transcript_id}",
+            max_chars=600,
+            height=100,
+            label_visibility="collapsed",
+        )
+        if st.button(
+            tr("call_transcript_confirm"),
+            key=f"call_transcript_confirm_{transcript_id}",
+            type="primary",
+            disabled=not edited_text.strip(),
+            width="stretch",
+        ):
+            st.session_state["call_transcript_confirmed"] = {
+                **pending_transcript,
+                "text": edited_text.strip(),
+            }
     _handle_call_utterance(res, api_key, live_enabled)
 
 
@@ -1926,14 +2157,14 @@ def main() -> None:
           }
           function go(smooth) {
             var el = lastMsg();
-            if (el) el.scrollIntoView({behavior: smooth ? 'smooth' : 'auto', block: 'end'});
+            if (el) el.scrollIntoView({behavior: smooth ? 'smooth' : 'auto', block: 'start'});
           }
           function retryGo(times, interval) {
             var n = 0;
             var t = setInterval(function () {
               n += 1;
               var el = lastMsg();
-              if (el) el.scrollIntoView({behavior: 'auto', block: 'end'});
+              if (el) el.scrollIntoView({behavior: 'auto', block: 'start'});
               if (n >= times) clearInterval(t);
             }, interval);
           }
@@ -2078,6 +2309,8 @@ def main() -> None:
         # Fresh call session — drop any stale reply/capture flag so an old
         # reply never replays inside the new frame.
         st.session_state["call_kind"] = "voice" if voice_clicked else "video"
+        st.session_state["call_session_had_utterance"] = False
+        st.session_state.pop("call_capture_note_pending", None)
         st.session_state["vision_frame_open"] = True
         st.session_state.pop("call_reply", None)
         st.session_state.pop("vision_dialog_capture_done", None)
